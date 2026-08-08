@@ -1,90 +1,201 @@
-const goals = [
-  { title: '매일 30분 독서하기', category: '성장', progress: 72, streak: 12, color: '#7c6cf2' },
-  { title: '주 3회 운동하기', category: '건강', progress: 45, streak: 5, color: '#ff8c69' },
-  { title: '토익 단어 1,000개', category: '공부', progress: 61, streak: 8, color: '#4bb7a5' }
-];
-const schedule = [
-  { time: '09:00', title: '영어 단어 복습', meta: '공부 · 40분', color: '#7c6cf2', done: true },
-  { time: '11:30', title: '프로젝트 회의', meta: '일정 · 온라인', color: '#4bb7a5' },
-  { time: '15:00', title: '집중 공부 세션', meta: '공부 · 90분', color: '#ffb648' },
-  { time: '19:30', title: '저녁 러닝', meta: '건강 · 30분', color: '#ff8c69' }
-];
-const memos = [
-  { title: '이번 주에 기억할 것', text: '완벽하게 하려 하지 말고, 매일 조금씩 이어가기.', date: '오늘', color: '#fff3c7' },
-  { title: '읽고 싶은 책', text: '몰입의 즐거움 · 아주 작은 습관의 힘', date: '8월 7일', color: '#e5f4ef' }
-];
-const habits = [
-  { id: 'water', icon: '◌', title: '물 8잔 마시기', target: 8, unit: '잔', value: 6, color: '#4f9ee8' },
-  { id: 'walk', icon: '♧', title: '하루 8,000보 걷기', target: 8000, unit: '보', value: 6240, color: '#4bb7a5' },
-  { id: 'stretch', icon: '◇', title: '저녁 스트레칭', target: 1, unit: '회', value: 0, color: '#ff8c69' }
-];
+const STORAGE_KEY = 'oneuldo-data-v2';
+const today = () => new Date().toISOString().slice(0, 10);
+const uid = prefix => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+const esc = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
 
-const saved = JSON.parse(localStorage.getItem('oneuldo-state') || '{}');
-let state = { screen: 'home', focusMinutes: 25, running: false, remaining: 1500, timer: null, blocked: new Set(saved.blocked || ['instagram', 'youtube']), alarmOn: saved.alarmOn ?? true, habitValues: saved.habitValues || {} };
-const root = document.querySelector('#root');
-const icons = { home: '⌂', goals: '◎', focus: '◉', alarms: '♢', settings: '⚙' };
+const defaults = {
+  version: 2,
+  profile: { name: '지민', email: 'jimin@example.com', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul', clock: '24', theme: 'light' },
+  goals: [
+    { id: 'goal-read', title: '매일 30분 독서하기', category: '성장', target: 30, value: 22, unit: '일', due: '', color: '#7c6cf2' },
+    { id: 'goal-exercise', title: '주 3회 운동하기', category: '건강', target: 12, value: 5, unit: '회', due: '', color: '#ff8c69' }
+  ],
+  schedules: [
+    { id: 'schedule-vocab', date: today(), start: '09:00', end: '09:40', title: '영어 단어 복습', category: '공부', done: true, color: '#7c6cf2' },
+    { id: 'schedule-meeting', date: today(), start: '11:30', end: '12:00', title: '프로젝트 회의', category: '일정', done: false, color: '#4bb7a5' }
+  ],
+  habits: [
+    { id: 'habit-water', title: '물 8잔 마시기', target: 8, unit: '잔', step: 1, color: '#4f9ee8' },
+    { id: 'habit-walk', title: '하루 8,000보 걷기', target: 8000, unit: '보', step: 500, color: '#4bb7a5' }
+  ],
+  habitLogs: {},
+  focusSessions: [],
+  alarms: [
+    { id: 'alarm-morning', time: '06:30', label: '기상 및 스트레칭', days: [1, 2, 3, 4, 5], enabled: true },
+    { id: 'alarm-review', time: '21:00', label: '오늘 하루 돌아보기', days: [0, 1, 2, 3, 4, 5, 6], enabled: true }
+  ],
+  memos: [
+    { id: 'memo-week', title: '이번 주에 기억할 것', text: '완벽하게 하려 하지 말고, 매일 조금씩 이어가기.', color: '#fff3c7', updatedAt: Date.now() }
+  ],
+  blockedApps: ['instagram', 'youtube'],
+  preferences: { defaultFocus: 25, breakMinutes: 5, sound: true, vibration: true }
+};
 
-function persist() { localStorage.setItem('oneuldo-state', JSON.stringify({ blocked: [...state.blocked], alarmOn: state.alarmOn, habitValues: state.habitValues })); }
-function go(screen) { state.screen = screen; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-function header(title, eyebrow, action = '') { return `<header class="page-header"><div><p class="eyebrow">${eyebrow}</p><h1>${title}</h1></div>${action}</header>`; }
-function shell(content) {
-  const nav = [['home', '홈'], ['goals', '목표'], ['focus', '집중'], ['alarms', '알람'], ['settings', '설정']];
-  root.innerHTML = `<div class="app-shell"><main>${content}</main><nav class="bottom-nav" aria-label="주요 메뉴">${nav.map(([id, label]) => `<button class="${state.screen === id ? 'active' : ''}" data-go="${id}" aria-label="${label}"><span>${icons[id]}</span>${label}</button>`).join('')}</nav></div>`;
-  bind();
+function loadData() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (!saved || typeof saved !== 'object') return structuredClone(defaults);
+    return { ...structuredClone(defaults), ...saved, profile: { ...defaults.profile, ...saved.profile }, preferences: { ...defaults.preferences, ...saved.preferences } };
+  } catch { return structuredClone(defaults); }
 }
-function progressRing(value) { return `<div class="progress-ring" style="--value:${value * 3.6}deg"><div><strong>${value}%</strong><small>오늘 달성</small></div></div>`; }
-function timeline(items = schedule) { return `<div class="timeline">${items.map(item => `<article class="schedule-item ${item.done ? 'done' : ''}"><time>${item.time}</time><i style="--dot:${item.color}"></i><div><strong>${item.title}</strong><small>${item.meta}</small></div><button aria-label="완료 표시">${item.done ? '✓' : '○'}</button></article>`).join('')}</div>`; }
+
+let data = loadData();
+let state = { screen: 'home', selectedDate: today(), goalFilter: '전체', memoQuery: '', focusDuration: data.preferences.defaultFocus, focusRemaining: data.preferences.defaultFocus * 60, focusEndsAt: 0, focusRunning: false, timer: null };
+const root = document.querySelector('#root');
+const navItems = [['home', '⌂', '홈'], ['goals', '◎', '목표'], ['focus', '◉', '집중'], ['alarms', '♢', '알람'], ['settings', '⚙', '설정']];
+const appNames = { instagram: 'Instagram', youtube: 'YouTube', browser: '웹 브라우저', games: '게임', messages: '메시지' };
+
+function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+function go(screen) { state.screen = screen; render(); scrollTo({ top: 0, behavior: 'smooth' }); }
+function formatDate(date = new Date()) { return new Intl.DateTimeFormat('ko-KR', { timeZone: data.profile.timeZone, month: 'long', day: 'numeric', weekday: 'long' }).format(date); }
+function showTime(time) {
+  if (data.profile.clock === '24') return time;
+  const [hour, minute] = time.split(':').map(Number);
+  return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${String(minute).padStart(2, '0')}`;
+}
+function header(title, eyebrow, action = '') { return `<header class="page-header"><div><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(title)}</h1></div>${action}</header>`; }
+function shell(content) {
+  root.innerHTML = `<div class="app-shell ${data.profile.theme === 'dark' ? 'dark' : ''}"><main>${content}</main><nav class="bottom-nav" aria-label="주요 메뉴">${navItems.map(([id, icon, label]) => `<button class="${state.screen === id ? 'active' : ''}" data-go="${id}"><span>${icon}</span>${label}</button>`).join('')}</nav><div id="modalRoot"></div></div>`;
+  bindGlobal();
+}
+function toast(message) { const node = document.createElement('div'); node.className = 'toast'; node.textContent = message; document.querySelector('.app-shell').append(node); setTimeout(() => node.remove(), 1800); }
+function modal(title, body, submitLabel = '저장') {
+  document.querySelector('#modalRoot').innerHTML = `<div class="modal-backdrop" data-close-modal><section class="modal" role="dialog" aria-modal="true"><header><h2>${esc(title)}</h2><button type="button" data-close-modal>×</button></header><form id="modalForm">${body}<div class="modal-actions"><button type="button" class="secondary" data-close-modal>취소</button><button class="primary" type="submit">${esc(submitLabel)}</button></div></form></section></div>`;
+  document.querySelectorAll('[data-close-modal]').forEach(el => el.onclick = event => { if (event.target === el) document.querySelector('#modalRoot').innerHTML = ''; });
+}
+function field(label, name, value = '', type = 'text', extra = '') { return `<label class="form-field"><span>${label}</span><input type="${type}" name="${name}" value="${esc(value)}" ${extra}></label>`; }
+function selectField(label, name, options, selected) { return `<label class="form-field"><span>${label}</span><select name="${name}">${options.map(value => `<option ${value === selected ? 'selected' : ''}>${esc(value)}</option>`).join('')}</select></label>`; }
+function progress(value, target) { return target ? Math.min(100, Math.round(value / target * 100)) : 0; }
 
 function renderHome() {
-  shell(`${header('좋은 아침이에요, 지민님', '8월 8일 토요일', '<button class="avatar" aria-label="프로필">JM</button>')}
-    <section class="summary-card">${progressRing(68)}<div><span class="pill light">12일째 연속 기록</span><h2>오늘도 잘하고 있어요!</h2><p>할 일 6개 중 4개를 완료했어요.<br>조금만 더 힘내볼까요?</p></div></section>
-    <section><div class="section-title"><h2>오늘의 일정</h2><button data-go="calendar">전체보기</button></div>${timeline(schedule.slice(0, 3))}</section>
-    <section><div class="section-title"><h2>빠른 실행</h2></div><div class="quick-grid"><button data-go="focus"><b class="quick-icon purple">◉</b><span>공부 모드</span><small>25분 집중</small></button><button data-go="blocker"><b class="quick-icon coral">⊘</b><span>앱 차단</span><small>${state.blocked.size}개 차단 중</small></button><button data-go="memos"><b class="quick-icon mint">▤</b><span>메모</span><small>빠른 기록</small></button><button data-go="habits"><b class="quick-icon yellow">↻</b><span>습관</span><small>오늘 3개</small></button></div></section>
-    <blockquote>“작은 진전도 진전이에요.”<cite>오늘의 한마디</cite></blockquote>`);
+  const schedules = data.schedules.filter(item => item.date === today()).sort((a, b) => a.start.localeCompare(b.start));
+  const habitComplete = data.habits.filter(habit => (data.habitLogs[`${today()}:${habit.id}`] || 0) >= habit.target).length;
+  const total = schedules.length + data.habits.length;
+  const complete = schedules.filter(item => item.done).length + habitComplete;
+  const percent = total ? Math.round(complete / total * 100) : 0;
+  shell(`${header(`좋은 하루예요, ${data.profile.name}님`, formatDate(), '<button class="avatar" data-go="settings">' + esc(data.profile.name.slice(0, 2)) + '</button>')}
+    <section class="summary-card"><div class="progress-ring" style="--value:${percent * 3.6}deg"><div><strong>${percent}%</strong><small>오늘 달성</small></div></div><div><span class="pill light">오늘의 진행 상황</span><h2>${complete ? '차근차근 해내고 있어요!' : '오늘을 시작해 볼까요?'}</h2><p>일정과 습관 ${total}개 중 ${complete}개를 완료했어요.</p></div></section>
+    <section><div class="section-title"><h2>오늘의 일정</h2><button data-go="calendar">전체보기</button></div>${renderTimeline(schedules.slice(0, 3))}</section>
+    <section><div class="section-title"><h2>모든 기능</h2></div><div class="quick-grid"><button data-go="calendar"><b class="quick-icon purple">▦</b><span>일정</span><small>추가·수정</small></button><button data-go="habits"><b class="quick-icon yellow">↻</b><span>습관</span><small>${habitComplete}/${data.habits.length} 완료</small></button><button data-go="focus"><b class="quick-icon purple">◉</b><span>공부 모드</span><small>자유 타이머</small></button><button data-go="blocker"><b class="quick-icon coral">⊘</b><span>앱 차단</span><small>${data.blockedApps.length}개 선택</small></button><button data-go="memos"><b class="quick-icon mint">▤</b><span>메모</span><small>${data.memos.length}개</small></button><button data-go="goals"><b class="quick-icon yellow">◎</b><span>목표</span><small>${data.goals.length}개 진행</small></button></div></section>`);
 }
+function renderTimeline(items) {
+  if (!items.length) return '<div class="empty"><b>일정이 없어요</b><p>＋ 버튼으로 새 일정을 추가해 보세요.</p></div>';
+  return `<div class="timeline">${items.map(item => `<article class="schedule-item ${item.done ? 'done' : ''}"><time>${showTime(item.start)}</time><i style="--dot:${item.color}"></i><button class="item-main" data-edit-schedule="${item.id}"><strong>${esc(item.title)}</strong><small>${esc(item.category)} · ${showTime(item.start)}–${showTime(item.end)}</small></button><button data-toggle-schedule="${item.id}">${item.done ? '✓' : '○'}</button></article>`).join('')}</div>`;
+}
+
 function renderGoals() {
-  shell(`${header('나의 목표', '꾸준함이 변화를 만들어요', '<button class="round add-goal">＋</button>')}<div class="filter-row"><button class="selected">전체</button><button>성장</button><button>건강</button><button>공부</button></div><section class="goal-list">${goals.map(goal => `<article class="goal-card"><div class="goal-top"><span class="goal-icon" style="--goal:${goal.color}">◎</span><div><span class="pill">${goal.category}</span><h2>${goal.title}</h2><small>🔥 ${goal.streak}일 연속 실천 중</small></div><button>•••</button></div><div class="bar"><i style="width:${goal.progress}%;background:${goal.color}"></i></div><div class="goal-stats"><span>이번 달 진행률</span><strong>${goal.progress}%</strong></div></article>`).join('')}</section><button class="primary floating add-goal">＋ 새 목표 만들기</button>`);
+  const items = state.goalFilter === '전체' ? data.goals : data.goals.filter(goal => goal.category === state.goalFilter);
+  shell(`${header('나의 목표', '꾸준함이 변화를 만들어요', '<button class="round" data-add-goal>＋</button>')}<div class="filter-row">${['전체', '성장', '건강', '공부', '생활'].map(filter => `<button class="${state.goalFilter === filter ? 'selected' : ''}" data-goal-filter="${filter}">${filter}</button>`).join('')}</div><section class="goal-list">${items.length ? items.map(goal => { const value = progress(goal.value, goal.target); return `<article class="goal-card"><div class="goal-top"><span class="goal-icon" style="--goal:${goal.color}">◎</span><button class="item-main" data-edit-goal="${goal.id}"><span class="pill">${esc(goal.category)}</span><h2>${esc(goal.title)}</h2><small>${goal.value}/${goal.target}${esc(goal.unit)}${goal.due ? ` · ${goal.due}까지` : ''}</small></button><button data-delete-goal="${goal.id}">×</button></div><div class="bar"><i style="width:${value}%;background:${goal.color}"></i></div><div class="goal-stats"><span>진행률</span><strong>${value}%</strong></div></article>`; }).join('') : '<div class="empty">해당 목표가 없어요.</div>'}</section><button class="primary floating" data-add-goal>＋ 새 목표 만들기</button>`);
 }
+function goalForm(goal = {}) {
+  modal(goal.id ? '목표 수정' : '새 목표', field('목표명', 'title', goal.title, 'text', 'required maxlength="50"') + selectField('카테고리', 'category', ['성장', '건강', '공부', '생활'], goal.category || '성장') + `<div class="form-row">${field('현재 값', 'value', goal.value ?? 0, 'number', 'min="0" required')}${field('목표 값', 'target', goal.target ?? 1, 'number', 'min="1" required')}</div>` + field('단위', 'unit', goal.unit || '회', 'text', 'required') + field('마감일', 'due', goal.due, 'date') + field('색상', 'color', goal.color || '#7c6cf2', 'color'));
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const next = { id: goal.id || uid('goal'), title: form.get('title').trim(), category: form.get('category'), value: Number(form.get('value')), target: Number(form.get('target')), unit: form.get('unit').trim(), due: form.get('due'), color: form.get('color') }; goal.id ? data.goals.splice(data.goals.findIndex(item => item.id === goal.id), 1, next) : data.goals.push(next); save(); renderGoals(); };
+}
+
 function renderCalendar() {
-  shell(`${header('오늘의 일정', '8월 8일 토요일', '<button class="round">＋</button>')}<div class="week">${['월|3', '화|4', '수|5', '목|6', '금|7', '토|8', '일|9'].map((d, i) => { const [day, date] = d.split('|'); return `<button class="${i === 5 ? 'today' : ''}"><small>${day}</small><b>${date}</b></button>`; }).join('')}</div>${timeline()}`);
+  const items = data.schedules.filter(item => item.date === state.selectedDate).sort((a, b) => a.start.localeCompare(b.start));
+  shell(`${header('일정', new Intl.DateTimeFormat('ko-KR', { dateStyle: 'full', timeZone: data.profile.timeZone }).format(new Date(`${state.selectedDate}T12:00:00`)), '<button class="round" data-add-schedule>＋</button>')}<div class="date-control"><button data-date-step="-1">‹</button><input id="selectedDate" type="date" value="${state.selectedDate}"><button data-date-step="1">›</button></div>${renderTimeline(items)}<button class="primary floating" data-add-schedule>＋ 새 일정 추가</button>`);
 }
+function scheduleForm(item = {}) {
+  modal(item.id ? '일정 수정' : '새 일정', field('일정명', 'title', item.title, 'text', 'required maxlength="60"') + field('날짜', 'date', item.date || state.selectedDate, 'date', 'required') + `<div class="form-row">${field('시작', 'start', item.start || '09:00', 'time', 'required')}${field('종료', 'end', item.end || '10:00', 'time', 'required')}</div>` + selectField('카테고리', 'category', ['일정', '공부', '건강', '생활'], item.category || '일정') + field('색상', 'color', item.color || '#4bb7a5', 'color') + (item.id ? '<button type="button" class="danger full" data-delete-schedule>일정 삭제</button>' : ''));
+  document.querySelector('[data-delete-schedule]')?.addEventListener('click', () => { data.schedules = data.schedules.filter(row => row.id !== item.id); save(); renderCalendar(); });
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); if (form.get('end') <= form.get('start')) return toast('종료 시간은 시작 시간보다 늦어야 해요.'); const next = { id: item.id || uid('schedule'), title: form.get('title').trim(), date: form.get('date'), start: form.get('start'), end: form.get('end'), category: form.get('category'), color: form.get('color'), done: item.done || false }; item.id ? data.schedules.splice(data.schedules.findIndex(row => row.id === item.id), 1, next) : data.schedules.push(next); save(); state.selectedDate = next.date; renderCalendar(); };
+}
+
 function renderHabits() {
-  const valueOf = habit => state.habitValues[habit.id] ?? habit.value;
-  const completed = habits.filter(habit => valueOf(habit) >= habit.target).length;
-  shell(`${header('습관 체크', '작은 반복이 큰 변화를 만들어요', '<button class="round add-habit">＋</button>')}
-    <section class="habit-summary"><div><strong>${completed}<small> / ${habits.length}</small></strong><span>오늘 완료한 습관</span></div><div class="habit-week">${['월', '화', '수', '목', '금', '토', '일'].map((day, index) => `<span class="${index < 5 ? 'checked' : index === 5 ? 'today' : ''}"><i>${index < 5 ? '✓' : index === 5 ? completed : '·'}</i><small>${day}</small></span>`).join('')}</div></section>
-    <section class="habit-list">${habits.map(habit => { const value = valueOf(habit); const percent = Math.min(100, Math.round(value / habit.target * 100)); return `<article><span class="habit-icon" style="--habit:${habit.color}">${habit.icon}</span><div><h2>${habit.title}</h2><p><b>${value.toLocaleString('ko-KR')}</b> / ${habit.target.toLocaleString('ko-KR')}${habit.unit}</p><div class="bar"><i style="width:${percent}%;background:${habit.color}"></i></div></div><button class="habit-plus ${percent === 100 ? 'complete' : ''}" data-habit="${habit.id}" aria-label="${habit.title} 기록">${percent === 100 ? '✓' : '＋'}</button></article>`; }).join('')}</section>
-    <button class="primary floating add-habit">＋ 새 습관 만들기</button>`);
+  shell(`${header('습관 체크', '작은 반복이 큰 변화를 만들어요', '<button class="round" data-add-habit>＋</button>')}<section class="habit-list">${data.habits.length ? data.habits.map(habit => { const key = `${today()}:${habit.id}`; const value = data.habitLogs[key] || 0; const percent = progress(value, habit.target); return `<article><span class="habit-icon" style="--habit:${habit.color}">↻</span><button class="item-main" data-edit-habit="${habit.id}"><h2>${esc(habit.title)}</h2><p><b>${value.toLocaleString()}</b> / ${habit.target.toLocaleString()}${esc(habit.unit)}</p><div class="bar"><i style="width:${percent}%;background:${habit.color}"></i></div></button><button class="habit-plus ${percent >= 100 ? 'complete' : ''}" data-log-habit="${habit.id}">${percent >= 100 ? '✓' : '＋'}</button></article>`; }).join('') : '<div class="empty">등록된 습관이 없어요.</div>'}</section><button class="primary floating" data-add-habit>＋ 새 습관 만들기</button>`);
 }
-function formatTime(seconds) { return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`; }
+function habitForm(habit = {}) {
+  modal(habit.id ? '습관 수정' : '새 습관', field('습관명', 'title', habit.title, 'text', 'required maxlength="50"') + `<div class="form-row">${field('목표량', 'target', habit.target || 1, 'number', 'min="1" required')}${field('한 번 증가량', 'step', habit.step || 1, 'number', 'min="1" required')}</div>` + field('단위', 'unit', habit.unit || '회', 'text', 'required') + field('색상', 'color', habit.color || '#4bb7a5', 'color') + (habit.id ? '<button type="button" class="danger full" data-delete-habit>습관 삭제</button>' : ''));
+  document.querySelector('[data-delete-habit]')?.addEventListener('click', () => { data.habits = data.habits.filter(row => row.id !== habit.id); save(); renderHabits(); });
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const next = { id: habit.id || uid('habit'), title: form.get('title').trim(), target: Number(form.get('target')), step: Number(form.get('step')), unit: form.get('unit').trim(), color: form.get('color') }; habit.id ? data.habits.splice(data.habits.findIndex(row => row.id === habit.id), 1, next) : data.habits.push(next); save(); renderHabits(); };
+}
+
+function formatSeconds(seconds) { return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`; }
 function renderFocus() {
-  shell(`${header('공부 모드', '방해 없이 온전히 집중해요')}<section class="focus-card"><span class="pill light">오늘의 세 번째 세션</span><div class="timer-ring"><div><strong id="timerValue">${formatTime(state.remaining)}</strong><small>집중 시간</small></div></div><h2>${state.running ? '지금, 한 가지에만 집중해요' : '집중할 준비가 되었나요?'}</h2><p>알림과 선택한 앱이 자동으로 차단됩니다.</p><button class="focus-start" id="focusToggle">${state.running ? 'Ⅱ 잠시 멈추기' : '▶ 집중 시작'}</button></section><div class="duration-row">${[25, 45, 60].map(m => `<button class="${state.focusMinutes === m ? 'selected' : ''}" data-minutes="${m}">${m}분</button>`).join('')}</div><section class="stats-card"><div><strong>2시간 35분</strong><small>오늘 집중</small></div><div><strong>6회</strong><small>완료 세션</small></div><div><strong>92%</strong><small>집중도</small></div></section><button class="block-link" data-go="blocker">⊘ 차단할 앱 관리하기 <span>›</span></button>`);
+  shell(`${header('공부 모드', '시간을 자유롭게 정하고 집중해요')}<section class="focus-card"><div class="timer-ring"><div><strong id="timerValue">${formatSeconds(state.focusRemaining)}</strong><small>${state.focusRunning ? '집중하는 중' : '집중 시간'}</small></div></div><div class="timer-controls"><button class="focus-start" id="focusToggle">${state.focusRunning ? 'Ⅱ 일시 정지' : '▶ 시작'}</button><button class="focus-reset" id="focusReset">↺</button></div></section><div class="duration-row">${[15, 25, 45, 60].map(minute => `<button class="${state.focusDuration === minute ? 'selected' : ''}" data-focus-minute="${minute}">${minute}분</button>`).join('')}<button data-custom-focus>직접 설정</button></div><section class="stats-card"><div><strong>${Math.round(data.focusSessions.filter(item => item.date === today()).reduce((sum, item) => sum + item.minutes, 0))}분</strong><small>오늘 집중</small></div><div><strong>${data.focusSessions.filter(item => item.date === today()).length}회</strong><small>완료 세션</small></div><div><strong>${data.preferences.breakMinutes}분</strong><small>기본 휴식</small></div></section><button class="block-link" data-go="blocker">⊘ 차단할 앱 관리하기 <span>›</span></button>`);
 }
+function setFocus(minutes) { clearInterval(state.timer); state.focusRunning = false; state.focusDuration = minutes; state.focusRemaining = minutes * 60; renderFocus(); }
+function startFocus() {
+  if (state.focusRunning) { state.focusRemaining = Math.max(0, Math.ceil((state.focusEndsAt - Date.now()) / 1000)); clearInterval(state.timer); state.focusRunning = false; return renderFocus(); }
+  state.focusRunning = true; state.focusEndsAt = Date.now() + state.focusRemaining * 1000;
+  state.timer = setInterval(() => { state.focusRemaining = Math.max(0, Math.ceil((state.focusEndsAt - Date.now()) / 1000)); const node = document.querySelector('#timerValue'); if (node) node.textContent = formatSeconds(state.focusRemaining); if (!state.focusRemaining) { clearInterval(state.timer); state.focusRunning = false; data.focusSessions.push({ id: uid('focus'), date: today(), minutes: state.focusDuration, finishedAt: Date.now() }); save(); if (data.preferences.sound) navigator.vibrate?.(data.preferences.vibration ? [200, 100, 200] : 0); toast('집중 세션을 완료했어요!'); setFocus(state.focusDuration); } }, 250);
+  renderFocus();
+}
+
 function renderBlocker() {
-  const apps = [['instagram', '◎', 'Instagram', '하루 평균 52분'], ['youtube', '▶', 'YouTube', '하루 평균 38분'], ['messages', '✉', '메시지', '항상 허용'], ['browser', '⌁', '웹 브라우저', '하루 평균 24분']];
-  shell(`${header('앱 차단', '집중을 방해하는 앱을 잠시 멀리해요')}<section class="block-summary"><b>⊘</b><div><h2>${state.blocked.size}개 앱 차단 중</h2><p>공부 모드가 시작되면 자동 차단돼요.</p></div></section><h2 class="list-heading">차단 앱 선택</h2><section class="settings-list">${apps.map(([id, icon, name, sub]) => `<div><span class="app-icon">${icon}</span><p><strong>${name}</strong><small>${sub}</small></p><button class="toggle ${state.blocked.has(id) ? 'on' : ''}" data-block="${id}" aria-label="${name} 차단 전환"><i></i></button></div>`).join('')}</section><p class="notice">집중 중에도 전화와 긴급 알림은 받을 수 있어요.</p>`);
+  shell(`${header('앱 차단', '집중을 방해하는 앱을 선택해요')}<div class="native-notice"><b>웹 버전 안내</b><p>현재 버전은 차단 목록을 설정하는 기능을 제공합니다. 다른 Android 앱 위에 실제 차단 화면을 표시하려면 설치형 Android 앱의 오버레이·사용 정보 접근 권한이 필요합니다.</p></div><section class="settings-list">${Object.entries(appNames).map(([id, name]) => `<div><span class="app-icon">${name.slice(0, 1)}</span><p><strong>${esc(name)}</strong><small>${data.blockedApps.includes(id) ? '집중 중 차단하도록 선택됨' : '허용됨'}</small></p><button class="toggle ${data.blockedApps.includes(id) ? 'on' : ''}" data-block-app="${id}"><i></i></button></div>`).join('')}</section>`);
 }
+
+function nextAlarm() { return data.alarms.filter(item => item.enabled).sort((a, b) => a.time.localeCompare(b.time))[0]; }
 function renderAlarms() {
-  shell(`${header('알람', '좋은 습관을 잊지 않도록', '<button class="round">＋</button>')}<section class="next-alarm"><small>다음 알람</small><strong>06:30</strong><p>내일 아침 · 기상 및 스트레칭</p></section><h2 class="list-heading">나의 알람</h2><section class="settings-list alarms"><div><time>06:30</time><p><strong>기상 및 스트레칭</strong><small>월 화 수 목 금</small></p><button class="toggle ${state.alarmOn ? 'on' : ''}" id="alarmToggle"><i></i></button></div><div><time>21:00</time><p><strong>오늘 하루 돌아보기</strong><small>매일 · 메모 작성</small></p><button class="toggle on"><i></i></button></div><div><time>23:00</time><p><strong>취침 준비</strong><small>일 월 화 수 목</small></p><button class="toggle"><i></i></button></div></section>`);
+  const next = nextAlarm(); shell(`${header('알람', '원하는 시간과 반복 요일을 설정해요', '<button class="round" data-add-alarm>＋</button>')}${next ? `<section class="next-alarm"><small>다음 활성 알람</small><strong>${showTime(next.time)}</strong><p>${esc(next.label)}</p></section>` : '<div class="empty">활성화된 알람이 없어요.</div>'}<h2 class="list-heading">나의 알람</h2><section class="settings-list alarms">${data.alarms.map(alarm => `<div><button class="alarm-main" data-edit-alarm="${alarm.id}"><time>${showTime(alarm.time)}</time><p><strong>${esc(alarm.label)}</strong><small>${alarm.days.length === 7 ? '매일' : ['일','월','화','수','목','금','토'].filter((_, index) => alarm.days.includes(index)).join(' ')}</small></p></button><button class="toggle ${alarm.enabled ? 'on' : ''}" data-toggle-alarm="${alarm.id}"><i></i></button></div>`).join('')}</section><button class="primary floating" data-add-alarm>＋ 새 알람 추가</button>`);
 }
+function alarmForm(alarm = {}) {
+  const selected = alarm.days || [1, 2, 3, 4, 5]; modal(alarm.id ? '알람 수정' : '새 알람', field('알람 이름', 'label', alarm.label, 'text', 'required maxlength="50"') + field('시간', 'time', alarm.time || '07:00', 'time', 'required') + `<fieldset><legend>반복 요일</legend><div class="day-picker">${['일','월','화','수','목','금','토'].map((day, index) => `<label><input type="checkbox" name="days" value="${index}" ${selected.includes(index) ? 'checked' : ''}><span>${day}</span></label>`).join('')}</div></fieldset>${alarm.id ? '<button type="button" class="danger full" data-delete-alarm>알람 삭제</button>' : ''}`);
+  document.querySelector('[data-delete-alarm]')?.addEventListener('click', () => { data.alarms = data.alarms.filter(item => item.id !== alarm.id); save(); renderAlarms(); });
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const days = form.getAll('days').map(Number); if (!days.length) return toast('반복 요일을 하나 이상 선택하세요.'); const next = { id: alarm.id || uid('alarm'), label: form.get('label').trim(), time: form.get('time'), days, enabled: alarm.enabled ?? true }; alarm.id ? data.alarms.splice(data.alarms.findIndex(item => item.id === alarm.id), 1, next) : data.alarms.push(next); save(); renderAlarms(); };
+}
+
 function renderMemos() {
-  shell(`${header('메모', '생각을 가볍게 기록해요', '<button class="round add-memo">＋</button>')}<label class="search">⌕<input placeholder="메모 검색"></label><section class="memo-grid">${memos.map(memo => `<article style="--paper:${memo.color}"><small>${memo.date}</small><h2>${memo.title}</h2><p>${memo.text}</p><button>•••</button></article>`).join('')}<button class="new-memo add-memo">＋<span>새 메모</span></button></section>`);
+  const query = state.memoQuery.toLowerCase(); const items = data.memos.filter(memo => `${memo.title} ${memo.text}`.toLowerCase().includes(query)).sort((a, b) => b.updatedAt - a.updatedAt);
+  shell(`${header('메모', '생각을 바로 기록하고 수정해요', '<button class="round" data-add-memo>＋</button>')}<label class="search">⌕<input id="memoSearch" value="${esc(state.memoQuery)}" placeholder="메모 검색"></label><section class="memo-grid">${items.map(memo => `<article style="--paper:${memo.color}" data-edit-memo="${memo.id}"><small>${new Date(memo.updatedAt).toLocaleDateString('ko-KR')}</small><h2>${esc(memo.title || '제목 없음')}</h2><p>${esc(memo.text).replace(/\n/g, '<br>')}</p></article>`).join('')}<button class="new-memo" data-add-memo>＋<span>새 메모</span></button></section>`);
 }
+function memoForm(memo = {}) {
+  modal(memo.id ? '메모 수정' : '새 메모', field('제목', 'title', memo.title, 'text', 'maxlength="80"') + `<label class="form-field"><span>내용</span><textarea name="text" rows="8" required>${esc(memo.text)}</textarea></label>` + field('메모 색상', 'color', memo.color || '#fff3c7', 'color') + (memo.id ? '<button type="button" class="danger full" data-delete-memo>메모 삭제</button>' : ''));
+  document.querySelector('[data-delete-memo]')?.addEventListener('click', () => { data.memos = data.memos.filter(item => item.id !== memo.id); save(); renderMemos(); });
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const next = { id: memo.id || uid('memo'), title: form.get('title').trim(), text: form.get('text').trim(), color: form.get('color'), updatedAt: Date.now() }; memo.id ? data.memos.splice(data.memos.findIndex(item => item.id === memo.id), 1, next) : data.memos.push(next); save(); renderMemos(); };
+}
+
 function renderSettings() {
-  shell(`${header('설정', '나에게 맞게 관리해요')}<section class="profile-card"><div class="avatar">JM</div><div><h2>김지민</h2><p>jimin@example.com</p></div><button>›</button></section>${[['계정', ['프로필 관리', '데이터 백업']], ['앱 설정', ['알림 설정', '화면 및 테마', '집중 모드 설정']], ['지원', ['도움말', '개인정보 처리방침', '앱 정보 1.0.0']]].map(([title, rows]) => `<h2 class="setting-title">${title}</h2><section class="plain-list">${rows.map(row => `<button><span>${row}</span><b>›</b></button>`).join('')}</section>`).join('')}<p class="version">오늘도 · 매일 더 나은 나를 만나요.</p>`);
+  shell(`${header('설정', '나에게 맞게 앱을 관리해요')}<section class="profile-card"><div class="avatar">${esc(data.profile.name.slice(0, 2))}</div><div><h2>${esc(data.profile.name)}</h2><p>${esc(data.profile.email)}</p></div><button data-edit-profile>›</button></section><h2 class="setting-title">시간과 집중</h2><section class="plain-list"><button data-setting="timezone"><span>시간대</span><b>${esc(data.profile.timeZone)} ›</b></button><button data-setting="clock"><span>시간 표시</span><b>${data.profile.clock}시간제 ›</b></button><button data-setting="focus"><span>기본 집중·휴식</span><b>${data.preferences.defaultFocus}/${data.preferences.breakMinutes}분 ›</b></button></section><h2 class="setting-title">화면과 데이터</h2><section class="plain-list"><button data-setting="theme"><span>테마</span><b>${data.profile.theme === 'dark' ? '어둡게' : '밝게'} ›</b></button><button id="exportData"><span>데이터 백업</span><b>내보내기 ›</b></button><button id="importData"><span>데이터 복원</span><b>가져오기 ›</b></button><button id="resetData"><span>모든 데이터 초기화</span><b>›</b></button></section><input id="importFile" type="file" accept="application/json" hidden><p class="version">ONEULDO · 기기 안에 안전하게 저장됩니다.</p>`);
 }
-function toast(message) { const el = document.createElement('div'); el.className = 'toast'; el.textContent = message; document.querySelector('.app-shell').append(el); setTimeout(() => el.remove(), 1800); }
-function bind() {
+function profileForm() {
+  modal('프로필 수정', field('이름', 'name', data.profile.name, 'text', 'required maxlength="30"') + field('이메일', 'email', data.profile.email, 'email'));
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); data.profile.name = form.get('name').trim(); data.profile.email = form.get('email').trim(); save(); renderSettings(); };
+}
+function preferenceForm(type) {
+  let content = '', title = '설정';
+  if (type === 'timezone') { title = '시간대 설정'; content = field('IANA 시간대', 'timeZone', data.profile.timeZone, 'text', 'required list="zones"') + '<datalist id="zones"><option>Asia/Seoul</option><option>Asia/Tokyo</option><option>UTC</option><option>Europe/London</option><option>America/New_York</option></datalist>'; }
+  if (type === 'clock') { title = '시간 표시'; content = selectField('표시 방식', 'clock', ['24', '12'], data.profile.clock); }
+  if (type === 'focus') { title = '집중 기본값'; content = `<div class="form-row">${field('집중 시간(분)', 'defaultFocus', data.preferences.defaultFocus, 'number', 'min="1" max="720" required')}${field('휴식 시간(분)', 'breakMinutes', data.preferences.breakMinutes, 'number', 'min="1" max="120" required')}</div>`; }
+  if (type === 'theme') { title = '테마'; content = selectField('화면 테마', 'theme', ['light', 'dark'], data.profile.theme); }
+  modal(title, content); document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); if (type === 'timezone') { try { new Intl.DateTimeFormat('ko', { timeZone: form.get('timeZone') }).format(); data.profile.timeZone = form.get('timeZone'); } catch { return toast('올바른 IANA 시간대를 입력하세요.'); } } if (type === 'clock') data.profile.clock = form.get('clock'); if (type === 'focus') { data.preferences.defaultFocus = Number(form.get('defaultFocus')); data.preferences.breakMinutes = Number(form.get('breakMinutes')); state.focusDuration = data.preferences.defaultFocus; state.focusRemaining = state.focusDuration * 60; } if (type === 'theme') data.profile.theme = form.get('theme'); save(); renderSettings(); };
+}
+
+function bindGlobal() {
   document.querySelectorAll('[data-go]').forEach(el => el.onclick = () => go(el.dataset.go));
-  document.querySelectorAll('[data-minutes]').forEach(el => el.onclick = () => { state.focusMinutes = Number(el.dataset.minutes); state.remaining = state.focusMinutes * 60; state.running = false; clearInterval(state.timer); renderFocus(); });
-  document.querySelector('#focusToggle')?.addEventListener('click', () => { state.running = !state.running; clearInterval(state.timer); if (state.running) state.timer = setInterval(() => { state.remaining = Math.max(0, state.remaining - 1); const value = document.querySelector('#timerValue'); if (value) value.textContent = formatTime(state.remaining); if (!state.remaining) { clearInterval(state.timer); state.running = false; toast('집중 세션을 완료했어요!'); } }, 1000); renderFocus(); });
-  document.querySelectorAll('[data-block]').forEach(el => el.onclick = () => { const id = el.dataset.block; state.blocked.has(id) ? state.blocked.delete(id) : state.blocked.add(id); persist(); renderBlocker(); });
-  document.querySelector('#alarmToggle')?.addEventListener('click', () => { state.alarmOn = !state.alarmOn; persist(); renderAlarms(); });
-  document.querySelectorAll('[data-habit]').forEach(el => el.onclick = () => { const habit = habits.find(item => item.id === el.dataset.habit); const current = state.habitValues[habit.id] ?? habit.value; state.habitValues[habit.id] = current >= habit.target ? 0 : Math.min(habit.target, current + (habit.target > 10 ? 1000 : 1)); persist(); renderHabits(); });
-  document.querySelectorAll('.add-goal').forEach(el => el.onclick = () => toast('새 목표 작성 화면을 준비했어요.'));
-  document.querySelectorAll('.add-memo').forEach(el => el.onclick = () => toast('새 메모를 바로 작성해 보세요.'));
-  document.querySelectorAll('.add-habit').forEach(el => el.onclick = () => toast('새 습관을 추가할 수 있어요.'));
+  document.querySelectorAll('[data-goal-filter]').forEach(el => el.onclick = () => { state.goalFilter = el.dataset.goalFilter; renderGoals(); });
+  document.querySelectorAll('[data-add-goal]').forEach(el => el.onclick = () => goalForm());
+  document.querySelectorAll('[data-edit-goal]').forEach(el => el.onclick = () => goalForm(data.goals.find(item => item.id === el.dataset.editGoal)));
+  document.querySelectorAll('[data-delete-goal]').forEach(el => el.onclick = () => { if (confirm('이 목표를 삭제할까요?')) { data.goals = data.goals.filter(item => item.id !== el.dataset.deleteGoal); save(); renderGoals(); } });
+  document.querySelectorAll('[data-add-schedule]').forEach(el => el.onclick = () => scheduleForm());
+  document.querySelectorAll('[data-edit-schedule]').forEach(el => el.onclick = () => scheduleForm(data.schedules.find(item => item.id === el.dataset.editSchedule)));
+  document.querySelectorAll('[data-toggle-schedule]').forEach(el => el.onclick = () => { const item = data.schedules.find(row => row.id === el.dataset.toggleSchedule); item.done = !item.done; save(); render(); });
+  document.querySelector('#selectedDate')?.addEventListener('change', event => { state.selectedDate = event.target.value; renderCalendar(); });
+  document.querySelectorAll('[data-date-step]').forEach(el => el.onclick = () => { const date = new Date(`${state.selectedDate}T12:00:00`); date.setDate(date.getDate() + Number(el.dataset.dateStep)); state.selectedDate = date.toISOString().slice(0, 10); renderCalendar(); });
+  document.querySelectorAll('[data-add-habit]').forEach(el => el.onclick = () => habitForm());
+  document.querySelectorAll('[data-edit-habit]').forEach(el => el.onclick = () => habitForm(data.habits.find(item => item.id === el.dataset.editHabit)));
+  document.querySelectorAll('[data-log-habit]').forEach(el => el.onclick = () => { const habit = data.habits.find(item => item.id === el.dataset.logHabit); const key = `${today()}:${habit.id}`; const value = data.habitLogs[key] || 0; data.habitLogs[key] = value >= habit.target ? 0 : Math.min(habit.target, value + habit.step); save(); renderHabits(); });
+  document.querySelectorAll('[data-focus-minute]').forEach(el => el.onclick = () => setFocus(Number(el.dataset.focusMinute)));
+  document.querySelector('[data-custom-focus]')?.addEventListener('click', () => { modal('집중 시간 직접 설정', field('집중 시간(분)', 'minutes', state.focusDuration, 'number', 'min="1" max="720" required')); document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); setFocus(Number(new FormData(event.target).get('minutes'))); }; });
+  document.querySelector('#focusToggle')?.addEventListener('click', startFocus);
+  document.querySelector('#focusReset')?.addEventListener('click', () => setFocus(state.focusDuration));
+  document.querySelectorAll('[data-block-app]').forEach(el => el.onclick = () => { const id = el.dataset.blockApp; data.blockedApps.includes(id) ? data.blockedApps = data.blockedApps.filter(item => item !== id) : data.blockedApps.push(id); save(); renderBlocker(); });
+  document.querySelectorAll('[data-add-alarm]').forEach(el => el.onclick = () => alarmForm());
+  document.querySelectorAll('[data-edit-alarm]').forEach(el => el.onclick = () => alarmForm(data.alarms.find(item => item.id === el.dataset.editAlarm)));
+  document.querySelectorAll('[data-toggle-alarm]').forEach(el => el.onclick = () => { const alarm = data.alarms.find(item => item.id === el.dataset.toggleAlarm); alarm.enabled = !alarm.enabled; save(); renderAlarms(); });
+  document.querySelectorAll('[data-add-memo]').forEach(el => el.onclick = () => memoForm());
+  document.querySelectorAll('[data-edit-memo]').forEach(el => el.onclick = () => memoForm(data.memos.find(item => item.id === el.dataset.editMemo)));
+  document.querySelector('#memoSearch')?.addEventListener('input', event => { state.memoQuery = event.target.value; renderMemos(); document.querySelector('#memoSearch')?.focus(); });
+  document.querySelector('[data-edit-profile]')?.addEventListener('click', profileForm);
+  document.querySelectorAll('[data-setting]').forEach(el => el.onclick = () => preferenceForm(el.dataset.setting));
+  document.querySelector('#exportData')?.addEventListener('click', () => { const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); link.download = `oneuldo-backup-${today()}.json`; link.click(); URL.revokeObjectURL(link.href); });
+  document.querySelector('#importData')?.addEventListener('click', () => document.querySelector('#importFile').click());
+  document.querySelector('#importFile')?.addEventListener('change', async event => { try { const restored = JSON.parse(await event.target.files[0].text()); if (!restored.profile || !Array.isArray(restored.goals)) throw new Error(); data = restored; save(); renderSettings(); toast('데이터를 복원했어요.'); } catch { toast('올바른 백업 파일이 아니에요.'); } });
+  document.querySelector('#resetData')?.addEventListener('click', () => { if (confirm('모든 데이터를 초기화할까요? 이 작업은 되돌릴 수 없어요.')) { data = structuredClone(defaults); save(); renderSettings(); } });
 }
+
 const views = { home: renderHome, goals: renderGoals, calendar: renderCalendar, habits: renderHabits, focus: renderFocus, blocker: renderBlocker, alarms: renderAlarms, memos: renderMemos, settings: renderSettings };
 function render() { (views[state.screen] || renderHome)(); }
 render();
