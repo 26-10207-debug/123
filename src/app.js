@@ -27,7 +27,10 @@ const defaults = {
   memos: [
     { id: 'memo-week', title: '이번 주에 기억할 것', text: '완벽하게 하려 하지 말고, 매일 조금씩 이어가기.', color: '#fff3c7', updatedAt: Date.now() }
   ],
-  blockedApps: ['instagram', 'youtube'],
+  blockedApps: [
+    { id: 'instagram', enabled: true, dailyLimitMinutes: 30, days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59' },
+    { id: 'youtube', enabled: true, dailyLimitMinutes: 60, days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59' }
+  ],
   preferences: { defaultFocus: 25, breakMinutes: 5, sound: true, vibration: true }
 };
 
@@ -35,23 +38,46 @@ function loadData() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (!saved || typeof saved !== 'object') return structuredClone(defaults);
-    return { ...structuredClone(defaults), ...saved, profile: { ...defaults.profile, ...saved.profile }, preferences: { ...defaults.preferences, ...saved.preferences } };
+    const merged = { ...structuredClone(defaults), ...saved, profile: { ...defaults.profile, ...saved.profile }, preferences: { ...defaults.preferences, ...saved.preferences } };
+    if (merged.blockedApps.some(item => typeof item === 'string')) merged.blockedApps = merged.blockedApps.map(item => typeof item === 'string' ? { id: item, enabled: true, dailyLimitMinutes: 30, days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59' } : item);
+    return merged;
   } catch { return structuredClone(defaults); }
 }
 
 let data = loadData();
 let state = { screen: 'home', selectedDate: today(), goalFilter: '전체', memoQuery: '', focusDuration: data.preferences.defaultFocus, focusRemaining: data.preferences.defaultFocus * 60, focusEndsAt: 0, focusRunning: false, timer: null };
+if (data.activeFocus?.running && data.activeFocus.endsAt > Date.now()) { state.focusDuration = data.activeFocus.duration; state.focusRemaining = Math.ceil((data.activeFocus.endsAt - Date.now()) / 1000); }
 const root = document.querySelector('#root');
 const navItems = [['home', '⌂', '홈'], ['goals', '◎', '목표'], ['focus', '◉', '집중'], ['alarms', '♢', '알람'], ['settings', '⚙', '설정']];
 const appNames = { instagram: 'Instagram', youtube: 'YouTube', browser: '웹 브라우저', games: '게임', messages: '메시지' };
 
-function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+function nativeBridge() { return window.OneuldoNative || window.AndroidOneuldo || null; }
+function syncNative() {
+  const bridge = nativeBridge();
+  if (!bridge) return false;
+  try { bridge.syncAlarms?.(JSON.stringify(data.alarms)); bridge.syncAppLimits?.(JSON.stringify(data.blockedApps)); return true; } catch { return false; }
+}
+function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); syncNative(); }
 function go(screen) { state.screen = screen; render(); scrollTo({ top: 0, behavior: 'smooth' }); }
 function formatDate(date = new Date()) { return new Intl.DateTimeFormat('ko-KR', { timeZone: data.profile.timeZone, month: 'long', day: 'numeric', weekday: 'long' }).format(date); }
 function showTime(time) {
   if (data.profile.clock === '24') return time;
   const [hour, minute] = time.split(':').map(Number);
   return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${String(minute).padStart(2, '0')}`;
+}
+function alarmOccurrence(alarm, now = new Date()) {
+  const [hour, minute] = alarm.time.split(':').map(Number);
+  for (let offset = 0; offset < 8; offset += 1) { const candidate = new Date(now); candidate.setDate(now.getDate() + offset); candidate.setHours(hour, minute, 0, 0); if (alarm.days.includes(candidate.getDay()) && candidate > now) return candidate; }
+  return null;
+}
+function fireWebAlarm(alarm) {
+  if ('Notification' in window && Notification.permission === 'granted') new Notification(alarm.label, { body: `ONEULDO 알람 · ${alarm.time}`, tag: alarm.id });
+  navigator.vibrate?.([500, 200, 500, 200, 500]);
+  try { const context = new AudioContext(); const oscillator = context.createOscillator(); oscillator.connect(context.destination); oscillator.frequency.value = 880; oscillator.start(); oscillator.stop(context.currentTime + 1.2); } catch { /* User gesture may be required by the browser. */ }
+  toast(`${alarm.label} 알람 시간이에요!`);
+}
+function startWebAlarmMonitor() {
+  setInterval(() => { const now = new Date(); const stamp = `${today()}-${now.getHours()}:${now.getMinutes()}`; data.alarms.filter(item => item.enabled && item.days.includes(now.getDay()) && item.time === `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`).forEach(alarm => { if (alarm.lastFired !== stamp) { alarm.lastFired = stamp; save(); fireWebAlarm(alarm); } }); }, 1000);
 }
 function header(title, eyebrow, action = '') { return `<header class="page-header"><div><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(title)}</h1></div>${action}</header>`; }
 function shell(content) {
@@ -115,19 +141,25 @@ function formatSeconds(seconds) { return `${String(Math.floor(seconds / 60)).pad
 function renderFocus() {
   shell(`${header('공부 모드', '시간을 자유롭게 정하고 집중해요')}<section class="focus-card"><div class="timer-ring"><div><strong id="timerValue">${formatSeconds(state.focusRemaining)}</strong><small>${state.focusRunning ? '집중하는 중' : '집중 시간'}</small></div></div><div class="timer-controls"><button class="focus-start" id="focusToggle">${state.focusRunning ? 'Ⅱ 일시 정지' : '▶ 시작'}</button><button class="focus-reset" id="focusReset">↺</button></div></section><div class="duration-row">${[15, 25, 45, 60].map(minute => `<button class="${state.focusDuration === minute ? 'selected' : ''}" data-focus-minute="${minute}">${minute}분</button>`).join('')}<button data-custom-focus>직접 설정</button></div><section class="stats-card"><div><strong>${Math.round(data.focusSessions.filter(item => item.date === today()).reduce((sum, item) => sum + item.minutes, 0))}분</strong><small>오늘 집중</small></div><div><strong>${data.focusSessions.filter(item => item.date === today()).length}회</strong><small>완료 세션</small></div><div><strong>${data.preferences.breakMinutes}분</strong><small>기본 휴식</small></div></section><button class="block-link" data-go="blocker">⊘ 차단할 앱 관리하기 <span>›</span></button>`);
 }
-function setFocus(minutes) { clearInterval(state.timer); state.focusRunning = false; state.focusDuration = minutes; state.focusRemaining = minutes * 60; renderFocus(); }
+function setFocus(minutes) { clearInterval(state.timer); state.focusRunning = false; state.focusDuration = minutes; state.focusRemaining = minutes * 60; data.activeFocus = null; save(); renderFocus(); }
 function startFocus() {
-  if (state.focusRunning) { state.focusRemaining = Math.max(0, Math.ceil((state.focusEndsAt - Date.now()) / 1000)); clearInterval(state.timer); state.focusRunning = false; return renderFocus(); }
+  if (state.focusRunning) { state.focusRemaining = Math.max(0, Math.ceil((state.focusEndsAt - Date.now()) / 1000)); clearInterval(state.timer); state.focusRunning = false; data.activeFocus = { duration: state.focusDuration, remaining: state.focusRemaining, running: false }; save(); return renderFocus(); }
   state.focusRunning = true; state.focusEndsAt = Date.now() + state.focusRemaining * 1000;
+  data.activeFocus = { duration: state.focusDuration, endsAt: state.focusEndsAt, running: true }; save();
   state.timer = setInterval(() => { state.focusRemaining = Math.max(0, Math.ceil((state.focusEndsAt - Date.now()) / 1000)); const node = document.querySelector('#timerValue'); if (node) node.textContent = formatSeconds(state.focusRemaining); if (!state.focusRemaining) { clearInterval(state.timer); state.focusRunning = false; data.focusSessions.push({ id: uid('focus'), date: today(), minutes: state.focusDuration, finishedAt: Date.now() }); save(); if (data.preferences.sound) navigator.vibrate?.(data.preferences.vibration ? [200, 100, 200] : 0); toast('집중 세션을 완료했어요!'); setFocus(state.focusDuration); } }, 250);
   renderFocus();
 }
 
 function renderBlocker() {
-  shell(`${header('앱 차단', '집중을 방해하는 앱을 선택해요')}<div class="native-notice"><b>웹 버전 안내</b><p>현재 버전은 차단 목록을 설정하는 기능을 제공합니다. 다른 Android 앱 위에 실제 차단 화면을 표시하려면 설치형 Android 앱의 오버레이·사용 정보 접근 권한이 필요합니다.</p></div><section class="settings-list">${Object.entries(appNames).map(([id, name]) => `<div><span class="app-icon">${name.slice(0, 1)}</span><p><strong>${esc(name)}</strong><small>${data.blockedApps.includes(id) ? '집중 중 차단하도록 선택됨' : '허용됨'}</small></p><button class="toggle ${data.blockedApps.includes(id) ? 'on' : ''}" data-block-app="${id}"><i></i></button></div>`).join('')}</section>`);
+  shell(`${header('앱 제한', '앱마다 사용 시간과 제한 시간을 정해요')}<div class="native-notice"><b>${nativeBridge() ? 'Android 차단 서비스 연결됨' : '웹 미리보기 모드'}</b><p>${nativeBridge() ? '저장한 제한이 Android 서비스에 즉시 적용됩니다.' : '설정은 저장되지만 다른 앱을 실제 차단하려면 ONEULDO Android 앱과 사용 정보·오버레이 권한이 필요합니다.'}</p></div><section class="settings-list">${Object.entries(appNames).map(([id, name]) => { const rule = data.blockedApps.find(item => item.id === id); return `<div><span class="app-icon">${name.slice(0, 1)}</span><button class="limit-main" data-edit-limit="${id}"><strong>${esc(name)}</strong><small>${rule ? `하루 ${rule.dailyLimitMinutes}분 · ${rule.start}–${rule.end}` : '제한 없음'}</small></button><button class="toggle ${rule?.enabled ? 'on' : ''}" data-block-app="${id}"><i></i></button></div>`; }).join('')}</section><button class="primary floating" data-go="permissions">권한 및 서비스 확인</button>`);
+}
+function appLimitForm(id) {
+  const rule = data.blockedApps.find(item => item.id === id) || { id, enabled: true, dailyLimitMinutes: 30, days: [1, 2, 3, 4, 5], start: '00:00', end: '23:59' };
+  modal(`${appNames[id]} 사용 제한`, field('하루 사용 가능 시간(분)', 'limit', rule.dailyLimitMinutes, 'number', 'min="1" max="1440" required') + `<div class="form-row">${field('제한 시작', 'start', rule.start, 'time', 'required')}${field('제한 종료', 'end', rule.end, 'time', 'required')}</div><fieldset><legend>적용 요일</legend><div class="day-picker">${['일','월','화','수','목','금','토'].map((day, index) => `<label><input type="checkbox" name="days" value="${index}" ${rule.days.includes(index) ? 'checked' : ''}><span>${day}</span></label>`).join('')}</div></fieldset>`);
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const days = form.getAll('days').map(Number); if (!days.length) return toast('적용 요일을 선택하세요.'); const next = { ...rule, enabled: true, dailyLimitMinutes: Number(form.get('limit')), start: form.get('start'), end: form.get('end'), days }; const index = data.blockedApps.findIndex(item => item.id === id); index < 0 ? data.blockedApps.push(next) : data.blockedApps.splice(index, 1, next); save(); renderBlocker(); };
 }
 
-function nextAlarm() { return data.alarms.filter(item => item.enabled).sort((a, b) => a.time.localeCompare(b.time))[0]; }
+function nextAlarm() { return data.alarms.filter(item => item.enabled).map(alarm => ({ ...alarm, occurrence: alarmOccurrence(alarm) })).filter(item => item.occurrence).sort((a, b) => a.occurrence - b.occurrence)[0]; }
 function renderAlarms() {
   const next = nextAlarm(); shell(`${header('알람', '원하는 시간과 반복 요일을 설정해요', '<button class="round" data-add-alarm>＋</button>')}${next ? `<section class="next-alarm"><small>다음 활성 알람</small><strong>${showTime(next.time)}</strong><p>${esc(next.label)}</p></section>` : '<div class="empty">활성화된 알람이 없어요.</div>'}<h2 class="list-heading">나의 알람</h2><section class="settings-list alarms">${data.alarms.map(alarm => `<div><button class="alarm-main" data-edit-alarm="${alarm.id}"><time>${showTime(alarm.time)}</time><p><strong>${esc(alarm.label)}</strong><small>${alarm.days.length === 7 ? '매일' : ['일','월','화','수','목','금','토'].filter((_, index) => alarm.days.includes(index)).join(' ')}</small></p></button><button class="toggle ${alarm.enabled ? 'on' : ''}" data-toggle-alarm="${alarm.id}"><i></i></button></div>`).join('')}</section><button class="primary floating" data-add-alarm>＋ 새 알람 추가</button>`);
 }
@@ -148,7 +180,11 @@ function memoForm(memo = {}) {
 }
 
 function renderSettings() {
-  shell(`${header('설정', '나에게 맞게 앱을 관리해요')}<section class="profile-card"><div class="avatar">${esc(data.profile.name.slice(0, 2))}</div><div><h2>${esc(data.profile.name)}</h2><p>${esc(data.profile.email)}</p></div><button data-edit-profile>›</button></section><h2 class="setting-title">시간과 집중</h2><section class="plain-list"><button data-setting="timezone"><span>시간대</span><b>${esc(data.profile.timeZone)} ›</b></button><button data-setting="clock"><span>시간 표시</span><b>${data.profile.clock}시간제 ›</b></button><button data-setting="focus"><span>기본 집중·휴식</span><b>${data.preferences.defaultFocus}/${data.preferences.breakMinutes}분 ›</b></button></section><h2 class="setting-title">화면과 데이터</h2><section class="plain-list"><button data-setting="theme"><span>테마</span><b>${data.profile.theme === 'dark' ? '어둡게' : '밝게'} ›</b></button><button id="exportData"><span>데이터 백업</span><b>내보내기 ›</b></button><button id="importData"><span>데이터 복원</span><b>가져오기 ›</b></button><button id="resetData"><span>모든 데이터 초기화</span><b>›</b></button></section><input id="importFile" type="file" accept="application/json" hidden><p class="version">ONEULDO · 기기 안에 안전하게 저장됩니다.</p>`);
+  shell(`${header('설정', '나에게 맞게 앱을 관리해요')}<section class="profile-card"><div class="avatar">${esc(data.profile.name.slice(0, 2))}</div><div><h2>${esc(data.profile.name)}</h2><p>${esc(data.profile.email)}</p></div><button data-edit-profile>›</button></section><h2 class="setting-title">권한과 서비스</h2><section class="plain-list"><button data-go="permissions"><span>권한 설정 센터</span><b>${nativeBridge() ? 'Android 연결됨' : '확인 필요'} ›</b></button></section><h2 class="setting-title">시간과 집중</h2><section class="plain-list"><button data-setting="timezone"><span>시간대</span><b>${esc(data.profile.timeZone)} ›</b></button><button data-setting="clock"><span>시간 표시</span><b>${data.profile.clock}시간제 ›</b></button><button data-setting="focus"><span>기본 집중·휴식</span><b>${data.preferences.defaultFocus}/${data.preferences.breakMinutes}분 ›</b></button></section><h2 class="setting-title">화면과 데이터</h2><section class="plain-list"><button data-setting="theme"><span>테마</span><b>${data.profile.theme === 'dark' ? '어둡게' : '밝게'} ›</b></button><button id="exportData"><span>데이터 백업</span><b>내보내기 ›</b></button><button id="importData"><span>데이터 복원</span><b>가져오기 ›</b></button><button id="resetData"><span>모든 데이터 초기화</span><b>›</b></button></section><input id="importFile" type="file" accept="application/json" hidden><p class="version">ONEULDO · 기기 안에 안전하게 저장됩니다.</p>`);
+}
+function renderPermissions() {
+  const notification = 'Notification' in window ? Notification.permission : 'unsupported'; const native = Boolean(nativeBridge());
+  shell(`${header('권한 설정 센터', '알람과 앱 제한에 필요한 상태예요')}<section class="permission-list"><article><div><strong>알림</strong><small>알람과 제한 도달 알림</small></div><b class="status ${notification === 'granted' ? 'ok' : ''}">${notification === 'granted' ? '허용됨' : '필요함'}</b><button data-request-notification>설정</button></article><article><div><strong>Android 네이티브 연결</strong><small>정확한 알람과 백그라운드 서비스</small></div><b class="status ${native ? 'ok' : ''}">${native ? '연결됨' : '웹 모드'}</b></article><article><div><strong>사용 정보 접근</strong><small>앱별 실제 사용 시간 측정</small></div><b class="status ${native ? 'ok' : ''}">${native ? '상태 확인' : 'Android 필요'}</b><button data-native-permission="usage">설정</button></article><article><div><strong>다른 앱 위에 표시</strong><small>제한 초과 시 차단 화면 표시</small></div><b class="status ${native ? 'ok' : ''}">${native ? '상태 확인' : 'Android 필요'}</b><button data-native-permission="overlay">설정</button></article><article><div><strong>정확한 알람</strong><small>화면이 꺼져도 지정 시간에 실행</small></div><b class="status ${native ? 'ok' : ''}">${native ? '상태 확인' : 'Android 필요'}</b><button data-native-permission="alarm">설정</button></article></section><div class="native-notice"><b>중요</b><p>Chrome/Termux 웹 실행에서는 운영체제 권한을 받을 수 없습니다. 설치형 Android 빌드에서는 위 버튼이 시스템 권한 화면을 엽니다.</p></div>`);
 }
 function profileForm() {
   modal('프로필 수정', field('이름', 'name', data.profile.name, 'text', 'required maxlength="30"') + field('이메일', 'email', data.profile.email, 'email'));
@@ -181,7 +217,8 @@ function bindGlobal() {
   document.querySelector('[data-custom-focus]')?.addEventListener('click', () => { modal('집중 시간 직접 설정', field('집중 시간(분)', 'minutes', state.focusDuration, 'number', 'min="1" max="720" required')); document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); setFocus(Number(new FormData(event.target).get('minutes'))); }; });
   document.querySelector('#focusToggle')?.addEventListener('click', startFocus);
   document.querySelector('#focusReset')?.addEventListener('click', () => setFocus(state.focusDuration));
-  document.querySelectorAll('[data-block-app]').forEach(el => el.onclick = () => { const id = el.dataset.blockApp; data.blockedApps.includes(id) ? data.blockedApps = data.blockedApps.filter(item => item !== id) : data.blockedApps.push(id); save(); renderBlocker(); });
+  document.querySelectorAll('[data-edit-limit]').forEach(el => el.onclick = () => appLimitForm(el.dataset.editLimit));
+  document.querySelectorAll('[data-block-app]').forEach(el => el.onclick = () => { const id = el.dataset.blockApp; const rule = data.blockedApps.find(item => item.id === id); if (rule) rule.enabled = !rule.enabled; else data.blockedApps.push({ id, enabled: true, dailyLimitMinutes: 30, days: [0,1,2,3,4,5,6], start: '00:00', end: '23:59' }); save(); renderBlocker(); });
   document.querySelectorAll('[data-add-alarm]').forEach(el => el.onclick = () => alarmForm());
   document.querySelectorAll('[data-edit-alarm]').forEach(el => el.onclick = () => alarmForm(data.alarms.find(item => item.id === el.dataset.editAlarm)));
   document.querySelectorAll('[data-toggle-alarm]').forEach(el => el.onclick = () => { const alarm = data.alarms.find(item => item.id === el.dataset.toggleAlarm); alarm.enabled = !alarm.enabled; save(); renderAlarms(); });
@@ -189,6 +226,8 @@ function bindGlobal() {
   document.querySelectorAll('[data-edit-memo]').forEach(el => el.onclick = () => memoForm(data.memos.find(item => item.id === el.dataset.editMemo)));
   document.querySelector('#memoSearch')?.addEventListener('input', event => { state.memoQuery = event.target.value; renderMemos(); document.querySelector('#memoSearch')?.focus(); });
   document.querySelector('[data-edit-profile]')?.addEventListener('click', profileForm);
+  document.querySelector('[data-request-notification]')?.addEventListener('click', async () => { if (!('Notification' in window)) return toast('이 브라우저는 알림을 지원하지 않아요.'); await Notification.requestPermission(); renderPermissions(); });
+  document.querySelectorAll('[data-native-permission]').forEach(el => el.onclick = () => { const bridge = nativeBridge(); if (!bridge?.requestPermission) return toast('설치형 Android 앱에서 설정할 수 있어요.'); bridge.requestPermission(el.dataset.nativePermission); });
   document.querySelectorAll('[data-setting]').forEach(el => el.onclick = () => preferenceForm(el.dataset.setting));
   document.querySelector('#exportData')?.addEventListener('click', () => { const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); link.download = `oneuldo-backup-${today()}.json`; link.click(); URL.revokeObjectURL(link.href); });
   document.querySelector('#importData')?.addEventListener('click', () => document.querySelector('#importFile').click());
@@ -196,6 +235,8 @@ function bindGlobal() {
   document.querySelector('#resetData')?.addEventListener('click', () => { if (confirm('모든 데이터를 초기화할까요? 이 작업은 되돌릴 수 없어요.')) { data = structuredClone(defaults); save(); renderSettings(); } });
 }
 
-const views = { home: renderHome, goals: renderGoals, calendar: renderCalendar, habits: renderHabits, focus: renderFocus, blocker: renderBlocker, alarms: renderAlarms, memos: renderMemos, settings: renderSettings };
+const views = { home: renderHome, goals: renderGoals, calendar: renderCalendar, habits: renderHabits, focus: renderFocus, blocker: renderBlocker, alarms: renderAlarms, memos: renderMemos, settings: renderSettings, permissions: renderPermissions };
 function render() { (views[state.screen] || renderHome)(); }
 render();
+startWebAlarmMonitor();
+syncNative();
