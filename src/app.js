@@ -1,19 +1,201 @@
-const channels=[{id:'paper',name:'Paper Moon',handle:'@papermoon',verified:true,description:'여백과 종이의 질감을 큐레이션하는 독립 매거진 채널입니다.',followers:'18.2만',products:['cereal','poster'],emoji:'🌙',cover:'linear-gradient(135deg,#f3eadb,#b8d8d3)'},{id:'haneul',name:'Studio Haneul',handle:'@studiohaneul',verified:true,description:'하늘과 구름에서 영감 받은 포스터와 엽서.',followers:'7.8만',products:['cloud'],emoji:'☁️',cover:'linear-gradient(135deg,#eaf4f8,#d7e4ff)'},{id:'tokyo',name:'Tokyo Letter',handle:'@tokyoletter',verified:true,description:'계절의 편지지를 현지 제작으로 전합니다.',followers:'4.1만',products:['letter'],emoji:'✉️',cover:'linear-gradient(135deg,#f7e8dd,#e7efe9)'},{id:'cloud',name:'Cloud Atelier',handle:'@cloudatelier',verified:true,description:'작은 오브제와 3D 아트워크.',followers:'2.9만',products:['neko','hinge'],emoji:'🪁',cover:'linear-gradient(135deg,#fff7dc,#d4eee8)'}];
-const products=[{id:'cereal',name:'CEREAL Magazine Issue 26',channelId:'paper',price:28000,category:'잡지',localProduction:true,description:'공식 라이선스 파일을 기반으로 국내 인증 인쇄소에서 제작되는 프리미엄 매거진.',emoji:'📖',tags:['종이 감성','오늘 인기','공식 채널']},{id:'poster',name:'Cloud Archive Poster',channelId:'haneul',price:19000,category:'포스터',localProduction:true,description:'구름 아카이브를 한지 질감 용지에 출력한 미니멀 포스터.',emoji:'🖼️',tags:['한지 포스터','미니멀 오브제']},{id:'neko',name:'Lucky Neko 3D Figure',channelId:'cloud',price:42000,category:'3D',localProduction:true,description:'권리자가 등록한 3D 설계 파일로 가까운 제작소에서 출력하는 고양이 피규어.',emoji:'🐱',tags:['고양이 피규어','3D','오늘 인기']},{id:'hinge',name:'Brass Hinge',channelId:'cloud',price:11500,category:'부품',localProduction:true,description:'해외 부품 도면을 인증 파트너가 소량 가공합니다.',emoji:'⚙️',tags:['부품']},{id:'letter',name:'Autumn Letter Set',channelId:'tokyo',price:14500,category:'한정판',localProduction:true,description:'가을 한정 편지지 세트를 국내 제작으로 빠르게 받아보세요.',emoji:'🍂',tags:['종이 감성','공식 채널']}];
-let state={screen:'home',selectedChannel:'paper',selectedProduct:'cereal',subscribed:new Set(['paper','haneul','tokyo','cloud']),query:'',paid:false,step:3,file:'',created:''};
-const partner='서울 인쇄소 2741 ✓', root=document.getElementById('root'), won=n=>n.toLocaleString('ko-KR')+'원', ch=id=>channels.find(c=>c.id===id), pr=id=>products.find(p=>p.id===id);
-function set(p){Object.assign(state,p);render()} function goProduct(id){set({selectedProduct:id,selectedChannel:pr(id).channelId,screen:'product'})} function goChannel(id){set({selectedChannel:id,screen:'channel'})}
-function shell(content){root.innerHTML=`<div class="page"><main class="phone"><header class="top"><button class="brand" data-go="home">도화지 <span>DOHWAJI</span></button><div><button class="icon">⌕</button><button class="icon">◦</button></div></header>${content}<nav>${[['home','⌂','홈'],['explore','◇','탐색'],['subs','♡','구독'],['orders','▤','주문'],['me','☻','내정보']].map(([id,ic,la])=>`<button class="${state.screen===id?'on':''}" data-go="${id}"><b>${ic}</b><span>${la}</span></button>`).join('')}</nav></main></div>`; bind()}
-function productGrid(items){return `<div class="grid">${items.map(p=>`<article class="product" data-product="${p.id}"><div class="pic">${p.emoji}</div><b>${p.name}</b><p>${won(p.price)}</p><span>국내 생산</span><button>♡</button></article>`).join('')}</div>`}
-function renderHome(){shell(`<section><div class="hero"><p>물건 대신</p><p>아이디어를</p><p>이동시키다</p><small>공식 권리자의 아이디어가 가까운 제작소에서 제품이 됩니다.</small></div><div class="chips">${['전체','잡지','포스터','3D','부품','한정판'].map(x=>`<button>${x}</button>`).join('')}</div><h2>공식 채널</h2>${channels.slice(0,3).map(c=>`<article class="channelCard" data-channel="${c.id}"><div class="avatar">${c.emoji}</div><div><b>${c.name} ✓</b><p>${c.description}</p></div><div class="mini">${c.products.slice(0,2).map(id=>`<span>${pr(id).emoji}</span>`).join('')}</div></article>`).join('')}<h2>인기 상품</h2>${productGrid(products.slice(0,4))}</section>`)}
-function renderExplore(){const q=state.query.toLowerCase(); const items=products.filter(p=>([p.name,p.category,p.description,...p.tags,ch(p.channelId).name].join(' ').toLowerCase().includes(q))); shell(`<section><input class="search" id="search" placeholder="채널, 제품, 작가 검색" value="${state.query}"><div class="chips filters">${['공식 채널','한국 현지 생산','3D','부품','오늘 인기'].map(x=>`<button data-query="${x}">${x}</button>`).join('')}</div><h2>트렌드 태그</h2><div class="tags">${['종이 감성','미니멀 오브제','한지 포스터','고양이 피규어'].map(x=>`<button data-query="${x}">#${x}</button>`).join('')}</div>${productGrid(items)}</section>`); document.getElementById('search').oninput=e=>set({query:e.target.value})}
-function renderChannel(){const c=ch(state.selectedChannel); shell(`<section><div class="cover" style="background:${c.cover}"></div><div class="profile"><div class="avatar big">${c.emoji}</div><h1>${c.name} ✓</h1><p>${c.description}</p><div class="stats"><b>팔로워 ${c.followers}</b><b>상품 ${c.products.length}</b></div><button class="primary" id="subBtn">${state.subscribed.has(c.id)?'구독중 ✓':'구독'}</button></div><div class="tabs"><b>상품</b><span>소개</span><span>후기</span></div>${productGrid(products.filter(p=>p.channelId===c.id))}</section>`); document.getElementById('subBtn').onclick=()=>{state.subscribed.has(c.id)?state.subscribed.delete(c.id):state.subscribed.add(c.id);render()}}
-function renderProduct(){const p=pr(state.selectedProduct), c=ch(p.channelId); shell(`<section><div class="productHero">${p.emoji}</div><p class="dots">● ○ ○</p><button class="link" data-channel="${c.id}">${c.name} ✓</button><h1>${p.name}</h1><h2>${won(p.price)}</h2><span class="badge">한국 현지 생산</span><p>${p.description}</p><div class="info"><b>해외 배송 대신 국내 제작</b><ul><li>공식 라이선스</li><li>한국 현지 생산</li><li>빠른 배송 · 2026년 7월 13일 예정</li></ul></div><select><option>기본 옵션</option><option>프리미엄 종이</option></select><div class="actions"><button>장바구니</button><button class="primary" data-go="checkout">구매하기</button></div></section>`)}
-function cost(price){const rows=[['상품 가격',price],['권리자 로열티',3200],['국내 제작',6500],['국내 배송',3000],['도화지 수수료',1800]], total=rows.reduce((a,r)=>a+r[1],0);return `<div class="card">${rows.map(r=>`<p class="row"><span>${r[0]}</span><b>${won(r[1])}</b></p>`).join('')}<hr><p class="row total"><span>총 결제 금액</span><b>${won(total)}</b></p></div>`}
-function renderCheckout(){const p=pr(state.selectedProduct); shell(`<section><h1>주문/결제</h1>${state.paid?'<div class="toast">결제 완료! 제작 추적으로 이동합니다.</div>':''}<div class="card"><b>배송지</b><p>서울특별시 성동구 도화지로 12</p></div><div class="channelCard"><div class="avatar">${p.emoji}</div><div><b>${p.name}</b><p>${won(p.price)}</p></div></div><div class="card"><b>제작 파트너</b><p>${partner}</p></div>${cost(p.price)}<button class="primary full" id="pay">결제하기</button></section>`); document.getElementById('pay').onclick=()=>{state.paid=true;render();setTimeout(()=>set({screen:'tracking'}),700)}}
-function renderTracking(){const p=pr(state.selectedProduct), steps=['주문 완료','라이선스 확인','파일 전송','국내 제작','검수','배송 중','배송 완료']; shell(`<section><h1>제작 추적</h1><p>본 상품은 공식 라이선스를 보유한 국내 파트너사에서 제작되고 있습니다.</p><div class="card"><p>주문번호 DHW-20260709-026</p><p>예상 도착일 2026년 7월 13일</p><p>제작 파트너 ${partner}</p><p>상품 ${p.name}</p></div><div class="timeline">${steps.map((s,i)=>`<div class="${i<=state.step?'done':''}">✓ <span>${s}</span></div>`).join('')}</div><button class="primary full" id="next">다음 단계 시뮬레이션</button></section>`); document.getElementById('next').onclick=()=>set({step:Math.min(state.step+1,6)})}
-function renderSubs(){shell(`<section><h1>구독</h1><div class="chips">${channels.filter(c=>state.subscribed.has(c.id)).map(c=>`<button data-channel="${c.id}">${c.name}</button>`).join('')}</div>${products.map(p=>`<article class="feed"><b>${ch(p.channelId).name} ✓</b><small> · 2시간 전</small><div class="feedImg">${p.emoji}</div><p><b>New Arrival</b><br>${p.name}을 도화지 국내 제작으로 만나보세요.</p><button>저장</button><button data-product="${p.id}">바로 보기</button></article>`).join('')}</section>`)}
-function renderMe(){shell(`<section><h1>내정보</h1><button class="primary full" data-go="create">＋ 공식 채널 만들기</button><div class="card"><b>도화지 멤버</b><p>구독 채널 ${state.subscribed.size}개 · 주문 1건</p></div></section>`)}
-function renderCreate(){shell(`<section><h1>공식 채널 만들기</h1><input id="created" placeholder="채널 이름"><input placeholder="프로필 이미지 URL 또는 설명"><label class="upload">↥ 보안 파일 업로드<input id="file" type="file"></label><p id="fileName"></p><select><option>인쇄</option><option>3D</option><option>부품</option></select><input placeholder="가격 설정"><input placeholder="판매 가능 지역" value="한국"><button class="primary full" id="createBtn">채널 생성</button><div id="createdMsg"></div></section>`); document.getElementById('file').onchange=e=>document.getElementById('fileName').textContent='선택된 파일: '+(e.target.files[0]?.name||''); document.getElementById('createBtn').onclick=()=>document.getElementById('createdMsg').innerHTML='<div class="toast">가상 채널 페이지가 생성되었습니다.</div>'}
-function bind(){document.querySelectorAll('[data-go]').forEach(el=>el.onclick=()=>set({screen:el.dataset.go}));document.querySelectorAll('[data-product]').forEach(el=>el.onclick=()=>goProduct(el.dataset.product));document.querySelectorAll('[data-channel]').forEach(el=>el.onclick=()=>goChannel(el.dataset.channel));document.querySelectorAll('[data-query]').forEach(el=>el.onclick=()=>set({query:el.dataset.query,screen:'explore'}))}
-function render(){({home:renderHome,explore:renderExplore,channel:renderChannel,product:renderProduct,checkout:renderCheckout,tracking:renderTracking,orders:renderTracking,subs:renderSubs,me:renderMe,create:renderCreate}[state.screen])()} render();
+const STORAGE_KEY = 'oneuldo-data-v2';
+const today = () => new Date().toISOString().slice(0, 10);
+const uid = prefix => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+const esc = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
+
+const defaults = {
+  version: 2,
+  profile: { name: '지민', email: 'jimin@example.com', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul', clock: '24', theme: 'light' },
+  goals: [
+    { id: 'goal-read', title: '매일 30분 독서하기', category: '성장', target: 30, value: 22, unit: '일', due: '', color: '#7c6cf2' },
+    { id: 'goal-exercise', title: '주 3회 운동하기', category: '건강', target: 12, value: 5, unit: '회', due: '', color: '#ff8c69' }
+  ],
+  schedules: [
+    { id: 'schedule-vocab', date: today(), start: '09:00', end: '09:40', title: '영어 단어 복습', category: '공부', done: true, color: '#7c6cf2' },
+    { id: 'schedule-meeting', date: today(), start: '11:30', end: '12:00', title: '프로젝트 회의', category: '일정', done: false, color: '#4bb7a5' }
+  ],
+  habits: [
+    { id: 'habit-water', title: '물 8잔 마시기', target: 8, unit: '잔', step: 1, color: '#4f9ee8' },
+    { id: 'habit-walk', title: '하루 8,000보 걷기', target: 8000, unit: '보', step: 500, color: '#4bb7a5' }
+  ],
+  habitLogs: {},
+  focusSessions: [],
+  alarms: [
+    { id: 'alarm-morning', time: '06:30', label: '기상 및 스트레칭', days: [1, 2, 3, 4, 5], enabled: true },
+    { id: 'alarm-review', time: '21:00', label: '오늘 하루 돌아보기', days: [0, 1, 2, 3, 4, 5, 6], enabled: true }
+  ],
+  memos: [
+    { id: 'memo-week', title: '이번 주에 기억할 것', text: '완벽하게 하려 하지 말고, 매일 조금씩 이어가기.', color: '#fff3c7', updatedAt: Date.now() }
+  ],
+  blockedApps: ['instagram', 'youtube'],
+  preferences: { defaultFocus: 25, breakMinutes: 5, sound: true, vibration: true }
+};
+
+function loadData() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (!saved || typeof saved !== 'object') return structuredClone(defaults);
+    return { ...structuredClone(defaults), ...saved, profile: { ...defaults.profile, ...saved.profile }, preferences: { ...defaults.preferences, ...saved.preferences } };
+  } catch { return structuredClone(defaults); }
+}
+
+let data = loadData();
+let state = { screen: 'home', selectedDate: today(), goalFilter: '전체', memoQuery: '', focusDuration: data.preferences.defaultFocus, focusRemaining: data.preferences.defaultFocus * 60, focusEndsAt: 0, focusRunning: false, timer: null };
+const root = document.querySelector('#root');
+const navItems = [['home', '⌂', '홈'], ['goals', '◎', '목표'], ['focus', '◉', '집중'], ['alarms', '♢', '알람'], ['settings', '⚙', '설정']];
+const appNames = { instagram: 'Instagram', youtube: 'YouTube', browser: '웹 브라우저', games: '게임', messages: '메시지' };
+
+function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+function go(screen) { state.screen = screen; render(); scrollTo({ top: 0, behavior: 'smooth' }); }
+function formatDate(date = new Date()) { return new Intl.DateTimeFormat('ko-KR', { timeZone: data.profile.timeZone, month: 'long', day: 'numeric', weekday: 'long' }).format(date); }
+function showTime(time) {
+  if (data.profile.clock === '24') return time;
+  const [hour, minute] = time.split(':').map(Number);
+  return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${String(minute).padStart(2, '0')}`;
+}
+function header(title, eyebrow, action = '') { return `<header class="page-header"><div><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(title)}</h1></div>${action}</header>`; }
+function shell(content) {
+  root.innerHTML = `<div class="app-shell ${data.profile.theme === 'dark' ? 'dark' : ''}"><main>${content}</main><nav class="bottom-nav" aria-label="주요 메뉴">${navItems.map(([id, icon, label]) => `<button class="${state.screen === id ? 'active' : ''}" data-go="${id}"><span>${icon}</span>${label}</button>`).join('')}</nav><div id="modalRoot"></div></div>`;
+  bindGlobal();
+}
+function toast(message) { const node = document.createElement('div'); node.className = 'toast'; node.textContent = message; document.querySelector('.app-shell').append(node); setTimeout(() => node.remove(), 1800); }
+function modal(title, body, submitLabel = '저장') {
+  document.querySelector('#modalRoot').innerHTML = `<div class="modal-backdrop" data-close-modal><section class="modal" role="dialog" aria-modal="true"><header><h2>${esc(title)}</h2><button type="button" data-close-modal>×</button></header><form id="modalForm">${body}<div class="modal-actions"><button type="button" class="secondary" data-close-modal>취소</button><button class="primary" type="submit">${esc(submitLabel)}</button></div></form></section></div>`;
+  document.querySelectorAll('[data-close-modal]').forEach(el => el.onclick = event => { if (event.target === el) document.querySelector('#modalRoot').innerHTML = ''; });
+}
+function field(label, name, value = '', type = 'text', extra = '') { return `<label class="form-field"><span>${label}</span><input type="${type}" name="${name}" value="${esc(value)}" ${extra}></label>`; }
+function selectField(label, name, options, selected) { return `<label class="form-field"><span>${label}</span><select name="${name}">${options.map(value => `<option ${value === selected ? 'selected' : ''}>${esc(value)}</option>`).join('')}</select></label>`; }
+function progress(value, target) { return target ? Math.min(100, Math.round(value / target * 100)) : 0; }
+
+function renderHome() {
+  const schedules = data.schedules.filter(item => item.date === today()).sort((a, b) => a.start.localeCompare(b.start));
+  const habitComplete = data.habits.filter(habit => (data.habitLogs[`${today()}:${habit.id}`] || 0) >= habit.target).length;
+  const total = schedules.length + data.habits.length;
+  const complete = schedules.filter(item => item.done).length + habitComplete;
+  const percent = total ? Math.round(complete / total * 100) : 0;
+  shell(`${header(`좋은 하루예요, ${data.profile.name}님`, formatDate(), '<button class="avatar" data-go="settings">' + esc(data.profile.name.slice(0, 2)) + '</button>')}
+    <section class="summary-card"><div class="progress-ring" style="--value:${percent * 3.6}deg"><div><strong>${percent}%</strong><small>오늘 달성</small></div></div><div><span class="pill light">오늘의 진행 상황</span><h2>${complete ? '차근차근 해내고 있어요!' : '오늘을 시작해 볼까요?'}</h2><p>일정과 습관 ${total}개 중 ${complete}개를 완료했어요.</p></div></section>
+    <section><div class="section-title"><h2>오늘의 일정</h2><button data-go="calendar">전체보기</button></div>${renderTimeline(schedules.slice(0, 3))}</section>
+    <section><div class="section-title"><h2>모든 기능</h2></div><div class="quick-grid"><button data-go="calendar"><b class="quick-icon purple">▦</b><span>일정</span><small>추가·수정</small></button><button data-go="habits"><b class="quick-icon yellow">↻</b><span>습관</span><small>${habitComplete}/${data.habits.length} 완료</small></button><button data-go="focus"><b class="quick-icon purple">◉</b><span>공부 모드</span><small>자유 타이머</small></button><button data-go="blocker"><b class="quick-icon coral">⊘</b><span>앱 차단</span><small>${data.blockedApps.length}개 선택</small></button><button data-go="memos"><b class="quick-icon mint">▤</b><span>메모</span><small>${data.memos.length}개</small></button><button data-go="goals"><b class="quick-icon yellow">◎</b><span>목표</span><small>${data.goals.length}개 진행</small></button></div></section>`);
+}
+function renderTimeline(items) {
+  if (!items.length) return '<div class="empty"><b>일정이 없어요</b><p>＋ 버튼으로 새 일정을 추가해 보세요.</p></div>';
+  return `<div class="timeline">${items.map(item => `<article class="schedule-item ${item.done ? 'done' : ''}"><time>${showTime(item.start)}</time><i style="--dot:${item.color}"></i><button class="item-main" data-edit-schedule="${item.id}"><strong>${esc(item.title)}</strong><small>${esc(item.category)} · ${showTime(item.start)}–${showTime(item.end)}</small></button><button data-toggle-schedule="${item.id}">${item.done ? '✓' : '○'}</button></article>`).join('')}</div>`;
+}
+
+function renderGoals() {
+  const items = state.goalFilter === '전체' ? data.goals : data.goals.filter(goal => goal.category === state.goalFilter);
+  shell(`${header('나의 목표', '꾸준함이 변화를 만들어요', '<button class="round" data-add-goal>＋</button>')}<div class="filter-row">${['전체', '성장', '건강', '공부', '생활'].map(filter => `<button class="${state.goalFilter === filter ? 'selected' : ''}" data-goal-filter="${filter}">${filter}</button>`).join('')}</div><section class="goal-list">${items.length ? items.map(goal => { const value = progress(goal.value, goal.target); return `<article class="goal-card"><div class="goal-top"><span class="goal-icon" style="--goal:${goal.color}">◎</span><button class="item-main" data-edit-goal="${goal.id}"><span class="pill">${esc(goal.category)}</span><h2>${esc(goal.title)}</h2><small>${goal.value}/${goal.target}${esc(goal.unit)}${goal.due ? ` · ${goal.due}까지` : ''}</small></button><button data-delete-goal="${goal.id}">×</button></div><div class="bar"><i style="width:${value}%;background:${goal.color}"></i></div><div class="goal-stats"><span>진행률</span><strong>${value}%</strong></div></article>`; }).join('') : '<div class="empty">해당 목표가 없어요.</div>'}</section><button class="primary floating" data-add-goal>＋ 새 목표 만들기</button>`);
+}
+function goalForm(goal = {}) {
+  modal(goal.id ? '목표 수정' : '새 목표', field('목표명', 'title', goal.title, 'text', 'required maxlength="50"') + selectField('카테고리', 'category', ['성장', '건강', '공부', '생활'], goal.category || '성장') + `<div class="form-row">${field('현재 값', 'value', goal.value ?? 0, 'number', 'min="0" required')}${field('목표 값', 'target', goal.target ?? 1, 'number', 'min="1" required')}</div>` + field('단위', 'unit', goal.unit || '회', 'text', 'required') + field('마감일', 'due', goal.due, 'date') + field('색상', 'color', goal.color || '#7c6cf2', 'color'));
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const next = { id: goal.id || uid('goal'), title: form.get('title').trim(), category: form.get('category'), value: Number(form.get('value')), target: Number(form.get('target')), unit: form.get('unit').trim(), due: form.get('due'), color: form.get('color') }; goal.id ? data.goals.splice(data.goals.findIndex(item => item.id === goal.id), 1, next) : data.goals.push(next); save(); renderGoals(); };
+}
+
+function renderCalendar() {
+  const items = data.schedules.filter(item => item.date === state.selectedDate).sort((a, b) => a.start.localeCompare(b.start));
+  shell(`${header('일정', new Intl.DateTimeFormat('ko-KR', { dateStyle: 'full', timeZone: data.profile.timeZone }).format(new Date(`${state.selectedDate}T12:00:00`)), '<button class="round" data-add-schedule>＋</button>')}<div class="date-control"><button data-date-step="-1">‹</button><input id="selectedDate" type="date" value="${state.selectedDate}"><button data-date-step="1">›</button></div>${renderTimeline(items)}<button class="primary floating" data-add-schedule>＋ 새 일정 추가</button>`);
+}
+function scheduleForm(item = {}) {
+  modal(item.id ? '일정 수정' : '새 일정', field('일정명', 'title', item.title, 'text', 'required maxlength="60"') + field('날짜', 'date', item.date || state.selectedDate, 'date', 'required') + `<div class="form-row">${field('시작', 'start', item.start || '09:00', 'time', 'required')}${field('종료', 'end', item.end || '10:00', 'time', 'required')}</div>` + selectField('카테고리', 'category', ['일정', '공부', '건강', '생활'], item.category || '일정') + field('색상', 'color', item.color || '#4bb7a5', 'color') + (item.id ? '<button type="button" class="danger full" data-delete-schedule>일정 삭제</button>' : ''));
+  document.querySelector('[data-delete-schedule]')?.addEventListener('click', () => { data.schedules = data.schedules.filter(row => row.id !== item.id); save(); renderCalendar(); });
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); if (form.get('end') <= form.get('start')) return toast('종료 시간은 시작 시간보다 늦어야 해요.'); const next = { id: item.id || uid('schedule'), title: form.get('title').trim(), date: form.get('date'), start: form.get('start'), end: form.get('end'), category: form.get('category'), color: form.get('color'), done: item.done || false }; item.id ? data.schedules.splice(data.schedules.findIndex(row => row.id === item.id), 1, next) : data.schedules.push(next); save(); state.selectedDate = next.date; renderCalendar(); };
+}
+
+function renderHabits() {
+  shell(`${header('습관 체크', '작은 반복이 큰 변화를 만들어요', '<button class="round" data-add-habit>＋</button>')}<section class="habit-list">${data.habits.length ? data.habits.map(habit => { const key = `${today()}:${habit.id}`; const value = data.habitLogs[key] || 0; const percent = progress(value, habit.target); return `<article><span class="habit-icon" style="--habit:${habit.color}">↻</span><button class="item-main" data-edit-habit="${habit.id}"><h2>${esc(habit.title)}</h2><p><b>${value.toLocaleString()}</b> / ${habit.target.toLocaleString()}${esc(habit.unit)}</p><div class="bar"><i style="width:${percent}%;background:${habit.color}"></i></div></button><button class="habit-plus ${percent >= 100 ? 'complete' : ''}" data-log-habit="${habit.id}">${percent >= 100 ? '✓' : '＋'}</button></article>`; }).join('') : '<div class="empty">등록된 습관이 없어요.</div>'}</section><button class="primary floating" data-add-habit>＋ 새 습관 만들기</button>`);
+}
+function habitForm(habit = {}) {
+  modal(habit.id ? '습관 수정' : '새 습관', field('습관명', 'title', habit.title, 'text', 'required maxlength="50"') + `<div class="form-row">${field('목표량', 'target', habit.target || 1, 'number', 'min="1" required')}${field('한 번 증가량', 'step', habit.step || 1, 'number', 'min="1" required')}</div>` + field('단위', 'unit', habit.unit || '회', 'text', 'required') + field('색상', 'color', habit.color || '#4bb7a5', 'color') + (habit.id ? '<button type="button" class="danger full" data-delete-habit>습관 삭제</button>' : ''));
+  document.querySelector('[data-delete-habit]')?.addEventListener('click', () => { data.habits = data.habits.filter(row => row.id !== habit.id); save(); renderHabits(); });
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const next = { id: habit.id || uid('habit'), title: form.get('title').trim(), target: Number(form.get('target')), step: Number(form.get('step')), unit: form.get('unit').trim(), color: form.get('color') }; habit.id ? data.habits.splice(data.habits.findIndex(row => row.id === habit.id), 1, next) : data.habits.push(next); save(); renderHabits(); };
+}
+
+function formatSeconds(seconds) { return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`; }
+function renderFocus() {
+  shell(`${header('공부 모드', '시간을 자유롭게 정하고 집중해요')}<section class="focus-card"><div class="timer-ring"><div><strong id="timerValue">${formatSeconds(state.focusRemaining)}</strong><small>${state.focusRunning ? '집중하는 중' : '집중 시간'}</small></div></div><div class="timer-controls"><button class="focus-start" id="focusToggle">${state.focusRunning ? 'Ⅱ 일시 정지' : '▶ 시작'}</button><button class="focus-reset" id="focusReset">↺</button></div></section><div class="duration-row">${[15, 25, 45, 60].map(minute => `<button class="${state.focusDuration === minute ? 'selected' : ''}" data-focus-minute="${minute}">${minute}분</button>`).join('')}<button data-custom-focus>직접 설정</button></div><section class="stats-card"><div><strong>${Math.round(data.focusSessions.filter(item => item.date === today()).reduce((sum, item) => sum + item.minutes, 0))}분</strong><small>오늘 집중</small></div><div><strong>${data.focusSessions.filter(item => item.date === today()).length}회</strong><small>완료 세션</small></div><div><strong>${data.preferences.breakMinutes}분</strong><small>기본 휴식</small></div></section><button class="block-link" data-go="blocker">⊘ 차단할 앱 관리하기 <span>›</span></button>`);
+}
+function setFocus(minutes) { clearInterval(state.timer); state.focusRunning = false; state.focusDuration = minutes; state.focusRemaining = minutes * 60; renderFocus(); }
+function startFocus() {
+  if (state.focusRunning) { state.focusRemaining = Math.max(0, Math.ceil((state.focusEndsAt - Date.now()) / 1000)); clearInterval(state.timer); state.focusRunning = false; return renderFocus(); }
+  state.focusRunning = true; state.focusEndsAt = Date.now() + state.focusRemaining * 1000;
+  state.timer = setInterval(() => { state.focusRemaining = Math.max(0, Math.ceil((state.focusEndsAt - Date.now()) / 1000)); const node = document.querySelector('#timerValue'); if (node) node.textContent = formatSeconds(state.focusRemaining); if (!state.focusRemaining) { clearInterval(state.timer); state.focusRunning = false; data.focusSessions.push({ id: uid('focus'), date: today(), minutes: state.focusDuration, finishedAt: Date.now() }); save(); if (data.preferences.sound) navigator.vibrate?.(data.preferences.vibration ? [200, 100, 200] : 0); toast('집중 세션을 완료했어요!'); setFocus(state.focusDuration); } }, 250);
+  renderFocus();
+}
+
+function renderBlocker() {
+  shell(`${header('앱 차단', '집중을 방해하는 앱을 선택해요')}<div class="native-notice"><b>웹 버전 안내</b><p>현재 버전은 차단 목록을 설정하는 기능을 제공합니다. 다른 Android 앱 위에 실제 차단 화면을 표시하려면 설치형 Android 앱의 오버레이·사용 정보 접근 권한이 필요합니다.</p></div><section class="settings-list">${Object.entries(appNames).map(([id, name]) => `<div><span class="app-icon">${name.slice(0, 1)}</span><p><strong>${esc(name)}</strong><small>${data.blockedApps.includes(id) ? '집중 중 차단하도록 선택됨' : '허용됨'}</small></p><button class="toggle ${data.blockedApps.includes(id) ? 'on' : ''}" data-block-app="${id}"><i></i></button></div>`).join('')}</section>`);
+}
+
+function nextAlarm() { return data.alarms.filter(item => item.enabled).sort((a, b) => a.time.localeCompare(b.time))[0]; }
+function renderAlarms() {
+  const next = nextAlarm(); shell(`${header('알람', '원하는 시간과 반복 요일을 설정해요', '<button class="round" data-add-alarm>＋</button>')}${next ? `<section class="next-alarm"><small>다음 활성 알람</small><strong>${showTime(next.time)}</strong><p>${esc(next.label)}</p></section>` : '<div class="empty">활성화된 알람이 없어요.</div>'}<h2 class="list-heading">나의 알람</h2><section class="settings-list alarms">${data.alarms.map(alarm => `<div><button class="alarm-main" data-edit-alarm="${alarm.id}"><time>${showTime(alarm.time)}</time><p><strong>${esc(alarm.label)}</strong><small>${alarm.days.length === 7 ? '매일' : ['일','월','화','수','목','금','토'].filter((_, index) => alarm.days.includes(index)).join(' ')}</small></p></button><button class="toggle ${alarm.enabled ? 'on' : ''}" data-toggle-alarm="${alarm.id}"><i></i></button></div>`).join('')}</section><button class="primary floating" data-add-alarm>＋ 새 알람 추가</button>`);
+}
+function alarmForm(alarm = {}) {
+  const selected = alarm.days || [1, 2, 3, 4, 5]; modal(alarm.id ? '알람 수정' : '새 알람', field('알람 이름', 'label', alarm.label, 'text', 'required maxlength="50"') + field('시간', 'time', alarm.time || '07:00', 'time', 'required') + `<fieldset><legend>반복 요일</legend><div class="day-picker">${['일','월','화','수','목','금','토'].map((day, index) => `<label><input type="checkbox" name="days" value="${index}" ${selected.includes(index) ? 'checked' : ''}><span>${day}</span></label>`).join('')}</div></fieldset>${alarm.id ? '<button type="button" class="danger full" data-delete-alarm>알람 삭제</button>' : ''}`);
+  document.querySelector('[data-delete-alarm]')?.addEventListener('click', () => { data.alarms = data.alarms.filter(item => item.id !== alarm.id); save(); renderAlarms(); });
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const days = form.getAll('days').map(Number); if (!days.length) return toast('반복 요일을 하나 이상 선택하세요.'); const next = { id: alarm.id || uid('alarm'), label: form.get('label').trim(), time: form.get('time'), days, enabled: alarm.enabled ?? true }; alarm.id ? data.alarms.splice(data.alarms.findIndex(item => item.id === alarm.id), 1, next) : data.alarms.push(next); save(); renderAlarms(); };
+}
+
+function renderMemos() {
+  const query = state.memoQuery.toLowerCase(); const items = data.memos.filter(memo => `${memo.title} ${memo.text}`.toLowerCase().includes(query)).sort((a, b) => b.updatedAt - a.updatedAt);
+  shell(`${header('메모', '생각을 바로 기록하고 수정해요', '<button class="round" data-add-memo>＋</button>')}<label class="search">⌕<input id="memoSearch" value="${esc(state.memoQuery)}" placeholder="메모 검색"></label><section class="memo-grid">${items.map(memo => `<article style="--paper:${memo.color}" data-edit-memo="${memo.id}"><small>${new Date(memo.updatedAt).toLocaleDateString('ko-KR')}</small><h2>${esc(memo.title || '제목 없음')}</h2><p>${esc(memo.text).replace(/\n/g, '<br>')}</p></article>`).join('')}<button class="new-memo" data-add-memo>＋<span>새 메모</span></button></section>`);
+}
+function memoForm(memo = {}) {
+  modal(memo.id ? '메모 수정' : '새 메모', field('제목', 'title', memo.title, 'text', 'maxlength="80"') + `<label class="form-field"><span>내용</span><textarea name="text" rows="8" required>${esc(memo.text)}</textarea></label>` + field('메모 색상', 'color', memo.color || '#fff3c7', 'color') + (memo.id ? '<button type="button" class="danger full" data-delete-memo>메모 삭제</button>' : ''));
+  document.querySelector('[data-delete-memo]')?.addEventListener('click', () => { data.memos = data.memos.filter(item => item.id !== memo.id); save(); renderMemos(); });
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const next = { id: memo.id || uid('memo'), title: form.get('title').trim(), text: form.get('text').trim(), color: form.get('color'), updatedAt: Date.now() }; memo.id ? data.memos.splice(data.memos.findIndex(item => item.id === memo.id), 1, next) : data.memos.push(next); save(); renderMemos(); };
+}
+
+function renderSettings() {
+  shell(`${header('설정', '나에게 맞게 앱을 관리해요')}<section class="profile-card"><div class="avatar">${esc(data.profile.name.slice(0, 2))}</div><div><h2>${esc(data.profile.name)}</h2><p>${esc(data.profile.email)}</p></div><button data-edit-profile>›</button></section><h2 class="setting-title">시간과 집중</h2><section class="plain-list"><button data-setting="timezone"><span>시간대</span><b>${esc(data.profile.timeZone)} ›</b></button><button data-setting="clock"><span>시간 표시</span><b>${data.profile.clock}시간제 ›</b></button><button data-setting="focus"><span>기본 집중·휴식</span><b>${data.preferences.defaultFocus}/${data.preferences.breakMinutes}분 ›</b></button></section><h2 class="setting-title">화면과 데이터</h2><section class="plain-list"><button data-setting="theme"><span>테마</span><b>${data.profile.theme === 'dark' ? '어둡게' : '밝게'} ›</b></button><button id="exportData"><span>데이터 백업</span><b>내보내기 ›</b></button><button id="importData"><span>데이터 복원</span><b>가져오기 ›</b></button><button id="resetData"><span>모든 데이터 초기화</span><b>›</b></button></section><input id="importFile" type="file" accept="application/json" hidden><p class="version">ONEULDO · 기기 안에 안전하게 저장됩니다.</p>`);
+}
+function profileForm() {
+  modal('프로필 수정', field('이름', 'name', data.profile.name, 'text', 'required maxlength="30"') + field('이메일', 'email', data.profile.email, 'email'));
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); data.profile.name = form.get('name').trim(); data.profile.email = form.get('email').trim(); save(); renderSettings(); };
+}
+function preferenceForm(type) {
+  let content = '', title = '설정';
+  if (type === 'timezone') { title = '시간대 설정'; content = field('IANA 시간대', 'timeZone', data.profile.timeZone, 'text', 'required list="zones"') + '<datalist id="zones"><option>Asia/Seoul</option><option>Asia/Tokyo</option><option>UTC</option><option>Europe/London</option><option>America/New_York</option></datalist>'; }
+  if (type === 'clock') { title = '시간 표시'; content = selectField('표시 방식', 'clock', ['24', '12'], data.profile.clock); }
+  if (type === 'focus') { title = '집중 기본값'; content = `<div class="form-row">${field('집중 시간(분)', 'defaultFocus', data.preferences.defaultFocus, 'number', 'min="1" max="720" required')}${field('휴식 시간(분)', 'breakMinutes', data.preferences.breakMinutes, 'number', 'min="1" max="120" required')}</div>`; }
+  if (type === 'theme') { title = '테마'; content = selectField('화면 테마', 'theme', ['light', 'dark'], data.profile.theme); }
+  modal(title, content); document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); if (type === 'timezone') { try { new Intl.DateTimeFormat('ko', { timeZone: form.get('timeZone') }).format(); data.profile.timeZone = form.get('timeZone'); } catch { return toast('올바른 IANA 시간대를 입력하세요.'); } } if (type === 'clock') data.profile.clock = form.get('clock'); if (type === 'focus') { data.preferences.defaultFocus = Number(form.get('defaultFocus')); data.preferences.breakMinutes = Number(form.get('breakMinutes')); state.focusDuration = data.preferences.defaultFocus; state.focusRemaining = state.focusDuration * 60; } if (type === 'theme') data.profile.theme = form.get('theme'); save(); renderSettings(); };
+}
+
+function bindGlobal() {
+  document.querySelectorAll('[data-go]').forEach(el => el.onclick = () => go(el.dataset.go));
+  document.querySelectorAll('[data-goal-filter]').forEach(el => el.onclick = () => { state.goalFilter = el.dataset.goalFilter; renderGoals(); });
+  document.querySelectorAll('[data-add-goal]').forEach(el => el.onclick = () => goalForm());
+  document.querySelectorAll('[data-edit-goal]').forEach(el => el.onclick = () => goalForm(data.goals.find(item => item.id === el.dataset.editGoal)));
+  document.querySelectorAll('[data-delete-goal]').forEach(el => el.onclick = () => { if (confirm('이 목표를 삭제할까요?')) { data.goals = data.goals.filter(item => item.id !== el.dataset.deleteGoal); save(); renderGoals(); } });
+  document.querySelectorAll('[data-add-schedule]').forEach(el => el.onclick = () => scheduleForm());
+  document.querySelectorAll('[data-edit-schedule]').forEach(el => el.onclick = () => scheduleForm(data.schedules.find(item => item.id === el.dataset.editSchedule)));
+  document.querySelectorAll('[data-toggle-schedule]').forEach(el => el.onclick = () => { const item = data.schedules.find(row => row.id === el.dataset.toggleSchedule); item.done = !item.done; save(); render(); });
+  document.querySelector('#selectedDate')?.addEventListener('change', event => { state.selectedDate = event.target.value; renderCalendar(); });
+  document.querySelectorAll('[data-date-step]').forEach(el => el.onclick = () => { const date = new Date(`${state.selectedDate}T12:00:00`); date.setDate(date.getDate() + Number(el.dataset.dateStep)); state.selectedDate = date.toISOString().slice(0, 10); renderCalendar(); });
+  document.querySelectorAll('[data-add-habit]').forEach(el => el.onclick = () => habitForm());
+  document.querySelectorAll('[data-edit-habit]').forEach(el => el.onclick = () => habitForm(data.habits.find(item => item.id === el.dataset.editHabit)));
+  document.querySelectorAll('[data-log-habit]').forEach(el => el.onclick = () => { const habit = data.habits.find(item => item.id === el.dataset.logHabit); const key = `${today()}:${habit.id}`; const value = data.habitLogs[key] || 0; data.habitLogs[key] = value >= habit.target ? 0 : Math.min(habit.target, value + habit.step); save(); renderHabits(); });
+  document.querySelectorAll('[data-focus-minute]').forEach(el => el.onclick = () => setFocus(Number(el.dataset.focusMinute)));
+  document.querySelector('[data-custom-focus]')?.addEventListener('click', () => { modal('집중 시간 직접 설정', field('집중 시간(분)', 'minutes', state.focusDuration, 'number', 'min="1" max="720" required')); document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); setFocus(Number(new FormData(event.target).get('minutes'))); }; });
+  document.querySelector('#focusToggle')?.addEventListener('click', startFocus);
+  document.querySelector('#focusReset')?.addEventListener('click', () => setFocus(state.focusDuration));
+  document.querySelectorAll('[data-block-app]').forEach(el => el.onclick = () => { const id = el.dataset.blockApp; data.blockedApps.includes(id) ? data.blockedApps = data.blockedApps.filter(item => item !== id) : data.blockedApps.push(id); save(); renderBlocker(); });
+  document.querySelectorAll('[data-add-alarm]').forEach(el => el.onclick = () => alarmForm());
+  document.querySelectorAll('[data-edit-alarm]').forEach(el => el.onclick = () => alarmForm(data.alarms.find(item => item.id === el.dataset.editAlarm)));
+  document.querySelectorAll('[data-toggle-alarm]').forEach(el => el.onclick = () => { const alarm = data.alarms.find(item => item.id === el.dataset.toggleAlarm); alarm.enabled = !alarm.enabled; save(); renderAlarms(); });
+  document.querySelectorAll('[data-add-memo]').forEach(el => el.onclick = () => memoForm());
+  document.querySelectorAll('[data-edit-memo]').forEach(el => el.onclick = () => memoForm(data.memos.find(item => item.id === el.dataset.editMemo)));
+  document.querySelector('#memoSearch')?.addEventListener('input', event => { state.memoQuery = event.target.value; renderMemos(); document.querySelector('#memoSearch')?.focus(); });
+  document.querySelector('[data-edit-profile]')?.addEventListener('click', profileForm);
+  document.querySelectorAll('[data-setting]').forEach(el => el.onclick = () => preferenceForm(el.dataset.setting));
+  document.querySelector('#exportData')?.addEventListener('click', () => { const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); link.download = `oneuldo-backup-${today()}.json`; link.click(); URL.revokeObjectURL(link.href); });
+  document.querySelector('#importData')?.addEventListener('click', () => document.querySelector('#importFile').click());
+  document.querySelector('#importFile')?.addEventListener('change', async event => { try { const restored = JSON.parse(await event.target.files[0].text()); if (!restored.profile || !Array.isArray(restored.goals)) throw new Error(); data = restored; save(); renderSettings(); toast('데이터를 복원했어요.'); } catch { toast('올바른 백업 파일이 아니에요.'); } });
+  document.querySelector('#resetData')?.addEventListener('click', () => { if (confirm('모든 데이터를 초기화할까요? 이 작업은 되돌릴 수 없어요.')) { data = structuredClone(defaults); save(); renderSettings(); } });
+}
+
+const views = { home: renderHome, goals: renderGoals, calendar: renderCalendar, habits: renderHabits, focus: renderFocus, blocker: renderBlocker, alarms: renderAlarms, memos: renderMemos, settings: renderSettings };
+function render() { (views[state.screen] || renderHome)(); }
+render();
