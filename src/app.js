@@ -13,11 +13,18 @@ const memos = [
   { title: '이번 주에 기억할 것', text: '완벽하게 하려 하지 말고, 매일 조금씩 이어가기.', date: '오늘', color: '#fff3c7' },
   { title: '읽고 싶은 책', text: '몰입의 즐거움 · 아주 작은 습관의 힘', date: '8월 7일', color: '#e5f4ef' }
 ];
+const habits = [
+  { id: 'water', icon: '◌', title: '물 8잔 마시기', target: 8, unit: '잔', value: 6, color: '#4f9ee8' },
+  { id: 'walk', icon: '♧', title: '하루 8,000보 걷기', target: 8000, unit: '보', value: 6240, color: '#4bb7a5' },
+  { id: 'stretch', icon: '◇', title: '저녁 스트레칭', target: 1, unit: '회', value: 0, color: '#ff8c69' }
+];
 
-let state = { screen: 'home', focusMinutes: 25, running: false, remaining: 1500, timer: null, blocked: new Set(['instagram', 'youtube']), alarmOn: true };
+const saved = JSON.parse(localStorage.getItem('oneuldo-state') || '{}');
+let state = { screen: 'home', focusMinutes: 25, running: false, remaining: 1500, timer: null, blocked: new Set(saved.blocked || ['instagram', 'youtube']), alarmOn: saved.alarmOn ?? true, habitValues: saved.habitValues || {} };
 const root = document.querySelector('#root');
 const icons = { home: '⌂', goals: '◎', focus: '◉', alarms: '♢', settings: '⚙' };
 
+function persist() { localStorage.setItem('oneuldo-state', JSON.stringify({ blocked: [...state.blocked], alarmOn: state.alarmOn, habitValues: state.habitValues })); }
 function go(screen) { state.screen = screen; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
 function header(title, eyebrow, action = '') { return `<header class="page-header"><div><p class="eyebrow">${eyebrow}</p><h1>${title}</h1></div>${action}</header>`; }
 function shell(content) {
@@ -32,7 +39,7 @@ function renderHome() {
   shell(`${header('좋은 아침이에요, 지민님', '8월 8일 토요일', '<button class="avatar" aria-label="프로필">JM</button>')}
     <section class="summary-card">${progressRing(68)}<div><span class="pill light">12일째 연속 기록</span><h2>오늘도 잘하고 있어요!</h2><p>할 일 6개 중 4개를 완료했어요.<br>조금만 더 힘내볼까요?</p></div></section>
     <section><div class="section-title"><h2>오늘의 일정</h2><button data-go="calendar">전체보기</button></div>${timeline(schedule.slice(0, 3))}</section>
-    <section><div class="section-title"><h2>빠른 실행</h2></div><div class="quick-grid"><button data-go="focus"><b class="quick-icon purple">◉</b><span>공부 모드</span><small>25분 집중</small></button><button data-go="blocker"><b class="quick-icon coral">⊘</b><span>앱 차단</span><small>2개 차단 중</small></button><button data-go="memos"><b class="quick-icon mint">▤</b><span>메모</span><small>빠른 기록</small></button><button data-go="goals"><b class="quick-icon yellow">◎</b><span>목표</span><small>3개 진행 중</small></button></div></section>
+    <section><div class="section-title"><h2>빠른 실행</h2></div><div class="quick-grid"><button data-go="focus"><b class="quick-icon purple">◉</b><span>공부 모드</span><small>25분 집중</small></button><button data-go="blocker"><b class="quick-icon coral">⊘</b><span>앱 차단</span><small>${state.blocked.size}개 차단 중</small></button><button data-go="memos"><b class="quick-icon mint">▤</b><span>메모</span><small>빠른 기록</small></button><button data-go="habits"><b class="quick-icon yellow">↻</b><span>습관</span><small>오늘 3개</small></button></div></section>
     <blockquote>“작은 진전도 진전이에요.”<cite>오늘의 한마디</cite></blockquote>`);
 }
 function renderGoals() {
@@ -40,6 +47,14 @@ function renderGoals() {
 }
 function renderCalendar() {
   shell(`${header('오늘의 일정', '8월 8일 토요일', '<button class="round">＋</button>')}<div class="week">${['월|3', '화|4', '수|5', '목|6', '금|7', '토|8', '일|9'].map((d, i) => { const [day, date] = d.split('|'); return `<button class="${i === 5 ? 'today' : ''}"><small>${day}</small><b>${date}</b></button>`; }).join('')}</div>${timeline()}`);
+}
+function renderHabits() {
+  const valueOf = habit => state.habitValues[habit.id] ?? habit.value;
+  const completed = habits.filter(habit => valueOf(habit) >= habit.target).length;
+  shell(`${header('습관 체크', '작은 반복이 큰 변화를 만들어요', '<button class="round add-habit">＋</button>')}
+    <section class="habit-summary"><div><strong>${completed}<small> / ${habits.length}</small></strong><span>오늘 완료한 습관</span></div><div class="habit-week">${['월', '화', '수', '목', '금', '토', '일'].map((day, index) => `<span class="${index < 5 ? 'checked' : index === 5 ? 'today' : ''}"><i>${index < 5 ? '✓' : index === 5 ? completed : '·'}</i><small>${day}</small></span>`).join('')}</div></section>
+    <section class="habit-list">${habits.map(habit => { const value = valueOf(habit); const percent = Math.min(100, Math.round(value / habit.target * 100)); return `<article><span class="habit-icon" style="--habit:${habit.color}">${habit.icon}</span><div><h2>${habit.title}</h2><p><b>${value.toLocaleString('ko-KR')}</b> / ${habit.target.toLocaleString('ko-KR')}${habit.unit}</p><div class="bar"><i style="width:${percent}%;background:${habit.color}"></i></div></div><button class="habit-plus ${percent === 100 ? 'complete' : ''}" data-habit="${habit.id}" aria-label="${habit.title} 기록">${percent === 100 ? '✓' : '＋'}</button></article>`; }).join('')}</section>
+    <button class="primary floating add-habit">＋ 새 습관 만들기</button>`);
 }
 function formatTime(seconds) { return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`; }
 function renderFocus() {
@@ -63,11 +78,13 @@ function bind() {
   document.querySelectorAll('[data-go]').forEach(el => el.onclick = () => go(el.dataset.go));
   document.querySelectorAll('[data-minutes]').forEach(el => el.onclick = () => { state.focusMinutes = Number(el.dataset.minutes); state.remaining = state.focusMinutes * 60; state.running = false; clearInterval(state.timer); renderFocus(); });
   document.querySelector('#focusToggle')?.addEventListener('click', () => { state.running = !state.running; clearInterval(state.timer); if (state.running) state.timer = setInterval(() => { state.remaining = Math.max(0, state.remaining - 1); const value = document.querySelector('#timerValue'); if (value) value.textContent = formatTime(state.remaining); if (!state.remaining) { clearInterval(state.timer); state.running = false; toast('집중 세션을 완료했어요!'); } }, 1000); renderFocus(); });
-  document.querySelectorAll('[data-block]').forEach(el => el.onclick = () => { const id = el.dataset.block; state.blocked.has(id) ? state.blocked.delete(id) : state.blocked.add(id); renderBlocker(); });
-  document.querySelector('#alarmToggle')?.addEventListener('click', () => { state.alarmOn = !state.alarmOn; renderAlarms(); });
+  document.querySelectorAll('[data-block]').forEach(el => el.onclick = () => { const id = el.dataset.block; state.blocked.has(id) ? state.blocked.delete(id) : state.blocked.add(id); persist(); renderBlocker(); });
+  document.querySelector('#alarmToggle')?.addEventListener('click', () => { state.alarmOn = !state.alarmOn; persist(); renderAlarms(); });
+  document.querySelectorAll('[data-habit]').forEach(el => el.onclick = () => { const habit = habits.find(item => item.id === el.dataset.habit); const current = state.habitValues[habit.id] ?? habit.value; state.habitValues[habit.id] = current >= habit.target ? 0 : Math.min(habit.target, current + (habit.target > 10 ? 1000 : 1)); persist(); renderHabits(); });
   document.querySelectorAll('.add-goal').forEach(el => el.onclick = () => toast('새 목표 작성 화면을 준비했어요.'));
   document.querySelectorAll('.add-memo').forEach(el => el.onclick = () => toast('새 메모를 바로 작성해 보세요.'));
+  document.querySelectorAll('.add-habit').forEach(el => el.onclick = () => toast('새 습관을 추가할 수 있어요.'));
 }
-const views = { home: renderHome, goals: renderGoals, calendar: renderCalendar, focus: renderFocus, blocker: renderBlocker, alarms: renderAlarms, memos: renderMemos, settings: renderSettings };
+const views = { home: renderHome, goals: renderGoals, calendar: renderCalendar, habits: renderHabits, focus: renderFocus, blocker: renderBlocker, alarms: renderAlarms, memos: renderMemos, settings: renderSettings };
 function render() { (views[state.screen] || renderHome)(); }
 render();
