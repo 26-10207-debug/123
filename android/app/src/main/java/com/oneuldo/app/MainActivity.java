@@ -20,9 +20,20 @@ public final class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(true);
+        webView.addJavascriptInterface(new NativeBridge(this), "OneuldoNative");
 
         setContentView(webView);
         webView.loadUrl("file:///android_asset/index.html");
+        NotificationHelper.createChannels(this);
+        AppLimitService.start(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            webView.evaluateJavascript("if (typeof renderPermissions === 'function' && state.screen === 'permissions') renderPermissions();", null);
+        }
     }
 
     @Override
