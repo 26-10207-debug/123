@@ -32,6 +32,7 @@ const defaults = {
     { id: 'youtube', enabled: true, dailyLimitMinutes: 60, days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59' }
   ],
   focusBlockedApps: [],
+  customApps: [],
   preferences: { defaultFocus: 25, breakMinutes: 5, sound: true, vibration: true }
 };
 
@@ -42,6 +43,7 @@ function loadData() {
     const merged = { ...structuredClone(defaults), ...saved, profile: { ...defaults.profile, ...saved.profile }, preferences: { ...defaults.preferences, ...saved.preferences } };
     if (merged.blockedApps.some(item => typeof item === 'string')) merged.blockedApps = merged.blockedApps.map(item => typeof item === 'string' ? { id: item, enabled: true, dailyLimitMinutes: 30, days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59' } : item);
     merged.focusBlockedApps ||= [];
+    merged.customApps ||= [];
     merged.focusSessions = (merged.focusSessions || []).map(item => ({ focusedSeconds: item.focusedSeconds ?? Math.round((item.minutes || 0) * 60), goalId: item.goalId || '', status: item.status || 'completed', ...item }));
     return merged;
   } catch { return structuredClone(defaults); }
@@ -52,7 +54,9 @@ let state = { screen: 'home', selectedDate: today(), goalFilter: '전체', memoQ
 if (data.activeFocus?.running && data.activeFocus.endsAt > Date.now()) { state.focusDuration = data.activeFocus.duration; state.focusRemaining = Math.ceil((data.activeFocus.endsAt - Date.now()) / 1000); }
 const root = document.querySelector('#root');
 const navItems = [['home', '⌂', '홈'], ['goals', '◎', '목표'], ['focus', '◉', '집중'], ['alarms', '♢', '알람'], ['settings', '⚙', '설정']];
-const appNames = { instagram: 'Instagram', youtube: 'YouTube', browser: '웹 브라우저', games: '게임', messages: '메시지' };
+const builtInApps = { instagram: { name: 'Instagram', packageName: 'com.instagram.android' }, youtube: { name: 'YouTube', packageName: 'com.google.android.youtube' }, google: { name: 'Google', packageName: 'com.google.android.googlequicksearchbox' }, chrome: { name: 'Google Chrome', packageName: 'com.android.chrome' }, brawlstars: { name: '브롤스타즈', packageName: 'com.supercell.brawlstars' }, messages: { name: '메시지', packageName: 'com.google.android.apps.messaging' } };
+function availableApps() { return [...Object.entries(builtInApps).map(([id, app]) => ({ id, ...app })), ...data.customApps]; }
+function appName(id) { return availableApps().find(app => app.id === id)?.name || id; }
 
 function nativeBridge() { return window.OneuldoNative || window.AndroidOneuldo || null; }
 function nativePermission(name) {
@@ -77,6 +81,7 @@ function showTime(time) {
   return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${String(minute).padStart(2, '0')}${second == null ? '' : `:${String(second).padStart(2, '0')}`}`;
 }
 function timeInSeconds(value) { const [hour = 0, minute = 0, second = 0] = value.split(':').map(Number); return hour * 3600 + minute * 60 + second; }
+function schedulesForDate(date) { return data.schedules.filter(item => item.date === date || (item.recurrence === 'daily' && item.date <= date && (!item.recurrenceEnd || date <= item.recurrenceEnd))).map(item => ({ ...item, occurrenceDate: date, done: item.recurrence === 'daily' ? (item.completedDates || []).includes(date) : item.done })).sort((a, b) => a.start.localeCompare(b.start)); }
 function alarmOccurrence(alarm, now = new Date()) {
   const [hour, minute] = alarm.time.split(':').map(Number);
   for (let offset = 0; offset < 8; offset += 1) { const candidate = new Date(now); candidate.setDate(now.getDate() + offset); candidate.setHours(hour, minute, 0, 0); if (alarm.days.includes(candidate.getDay()) && candidate > now) return candidate; }
@@ -106,7 +111,7 @@ function selectField(label, name, options, selected) { return `<label class="for
 function progress(value, target) { return target ? Math.min(100, Math.round(value / target * 100)) : 0; }
 
 function renderHome() {
-  const schedules = data.schedules.filter(item => item.date === today()).sort((a, b) => a.start.localeCompare(b.start));
+  const schedules = schedulesForDate(today());
   const habitComplete = data.habits.filter(habit => (data.habitLogs[`${today()}:${habit.id}`] || 0) >= habit.target).length;
   const total = schedules.length + data.habits.length;
   const complete = schedules.filter(item => item.done).length + habitComplete;
@@ -118,7 +123,7 @@ function renderHome() {
 }
 function renderTimeline(items) {
   if (!items.length) return '<div class="empty"><b>일정이 없어요</b><p>＋ 버튼으로 새 일정을 추가해 보세요.</p></div>';
-  return `<div class="timeline">${items.map(item => `<article class="schedule-item ${item.done ? 'done' : ''}"><time>${showTime(item.start)}</time><i style="--dot:${item.color}"></i><button class="item-main" data-edit-schedule="${item.id}"><strong>${esc(item.title)}</strong><small>${goalTitle(item.goalId) ? `${esc(goalTitle(item.goalId))} · ` : ''}${esc(item.category)} · ${showTime(item.start)}–${showTime(item.end)}</small></button><button data-toggle-schedule="${item.id}">${item.done ? '✓' : '○'}</button></article>`).join('')}</div>`;
+  return `<div class="timeline">${items.map(item => `<article class="schedule-item ${item.done ? 'done' : ''}"><time>${showTime(item.start)}</time><i style="--dot:${item.color}"></i><button class="item-main" data-edit-schedule="${item.id}"><strong>${esc(item.title)}</strong><small>${item.recurrence === 'daily' ? `매일${item.recurrenceEnd ? ` · ${item.recurrenceEnd}까지` : ''} · ` : ''}${goalTitle(item.goalId) ? `${esc(goalTitle(item.goalId))} · ` : ''}${esc(item.category)} · ${showTime(item.start)}–${showTime(item.end)}</small></button><button data-toggle-schedule="${item.id}" data-occurrence-date="${item.occurrenceDate || item.date}">${item.done ? '✓' : '○'}</button></article>`).join('')}</div>`;
 }
 
 function renderGoals() {
@@ -131,14 +136,14 @@ function goalForm(goal = {}) {
 }
 
 function renderCalendar() {
-  const items = data.schedules.filter(item => item.date === state.selectedDate).sort((a, b) => a.start.localeCompare(b.start));
+  const items = schedulesForDate(state.selectedDate);
   shell(`${header('일정', new Intl.DateTimeFormat('ko-KR', { dateStyle: 'full', timeZone: data.profile.timeZone }).format(new Date(`${state.selectedDate}T12:00:00`)), '<button class="round" data-add-schedule>＋</button>')}<div class="date-control"><button data-date-step="-1">‹</button><input id="selectedDate" type="date" value="${state.selectedDate}"><button data-date-step="1">›</button></div>${renderTimeline(items)}<button class="primary floating" data-add-schedule>＋ 새 일정 추가</button>`);
 }
 function scheduleForm(item = {}) {
   const returnToHome = !item.id && state.screen === 'home';
-  modal(item.id ? '일정 수정' : '새 일정', field('일정명', 'title', item.title, 'text', 'required maxlength="60"') + `<label class="form-field"><span>연결 목표</span><select name="goalId">${goalOptions(item.goalId)}</select></label>` + field('날짜', 'date', item.date || state.selectedDate, 'date', 'required') + `<div class="form-row">${field('시작 (초 단위)', 'start', item.start || '09:00:00', 'time', 'required step="1"')}${field('종료 (초 단위)', 'end', item.end || '10:00:00', 'time', 'required step="1"')}</div>` + selectField('카테고리', 'category', ['일정', '공부', '건강', '생활'], item.category || '일정') + field('색상', 'color', item.color || '#4bb7a5', 'color') + (item.id ? '<button type="button" class="danger full" data-delete-schedule>일정 삭제</button>' : ''));
+  modal(item.id ? '일정 수정' : '새 일정', field('일정명', 'title', item.title, 'text', 'required maxlength="60"') + `<label class="form-field"><span>연결 목표</span><select name="goalId">${goalOptions(item.goalId)}</select></label>` + field('시작 날짜', 'date', item.date || state.selectedDate, 'date', 'required') + `<div class="form-row">${field('시작 (초 단위)', 'start', item.start || '09:00:00', 'time', 'required step="1"')}${field('종료 (초 단위)', 'end', item.end || '10:00:00', 'time', 'required step="1"')}</div><label class="form-field"><span>반복</span><select name="recurrence"><option value="none" ${item.recurrence !== 'daily' ? 'selected' : ''}>반복 안 함</option><option value="daily" ${item.recurrence === 'daily' ? 'selected' : ''}>매일 반복</option></select></label>` + field('반복 종료일', 'recurrenceEnd', item.recurrenceEnd, 'date') + selectField('카테고리', 'category', ['일정', '공부', '건강', '생활'], item.category || '일정') + field('색상', 'color', item.color || '#4bb7a5', 'color') + (item.id ? '<button type="button" class="danger full" data-delete-schedule>일정 삭제</button>' : ''));
   document.querySelector('[data-delete-schedule]')?.addEventListener('click', () => { data.schedules = data.schedules.filter(row => row.id !== item.id); save(); renderCalendar(); });
-  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); if (timeInSeconds(form.get('end')) <= timeInSeconds(form.get('start'))) return toast('종료 시간은 시작 시간보다 늦어야 해요.'); const next = { id: item.id || uid('schedule'), goalId: form.get('goalId'), title: form.get('title').trim(), date: form.get('date'), start: form.get('start'), end: form.get('end'), category: form.get('category'), color: form.get('color'), done: item.done || false }; item.id ? data.schedules.splice(data.schedules.findIndex(row => row.id === item.id), 1, next) : data.schedules.push(next); save(); state.selectedDate = next.date; returnToHome && next.date === today() ? renderHome() : renderCalendar(); };
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); if (timeInSeconds(form.get('end')) <= timeInSeconds(form.get('start'))) return toast('종료 시간은 시작 시간보다 늦어야 해요.'); const recurrence = form.get('recurrence'), recurrenceEnd = form.get('recurrenceEnd'); if (recurrence === 'daily' && !recurrenceEnd) return toast('매일 반복 일정의 종료일을 선택하세요.'); if (recurrenceEnd && recurrenceEnd < form.get('date')) return toast('반복 종료일은 시작 날짜 이후여야 해요.'); const next = { id: item.id || uid('schedule'), goalId: form.get('goalId'), title: form.get('title').trim(), date: form.get('date'), start: form.get('start'), end: form.get('end'), recurrence, recurrenceEnd: recurrence === 'daily' ? recurrenceEnd : '', completedDates: item.completedDates || [], category: form.get('category'), color: form.get('color'), done: item.done || false }; item.id ? data.schedules.splice(data.schedules.findIndex(row => row.id === item.id), 1, next) : data.schedules.push(next); save(); state.selectedDate = next.date; returnToHome && next.date === today() ? renderHome() : renderCalendar(); };
 }
 
 function renderHabits() {
@@ -172,12 +177,16 @@ function renderFocusRecords() {
 
 function renderBlocker() {
   const rules = state.limitMode === 'focus' ? data.focusBlockedApps : data.blockedApps;
-  shell(`${header('앱 제한', state.limitMode === 'focus' ? '공부하는 동안만 적용해요' : '평소 사용 습관을 관리해요')}<div class="limit-tabs"><button class="${state.limitMode === 'always' ? 'selected' : ''}" data-limit-mode="always">평소 제한</button><button class="${state.limitMode === 'focus' ? 'selected' : ''}" data-limit-mode="focus">공부 모드 제한</button></div><div class="native-notice"><b>${nativeBridge() ? 'Android 차단 서비스 연결됨' : '웹 미리보기 모드'}</b><p>${state.limitMode === 'focus' ? '공부 타이머가 실행되는 동안에만 이 목록을 차단합니다.' : '요일·시간·일일 사용량에 따라 항상 적용되는 제한입니다.'}</p></div><section class="settings-list">${Object.entries(appNames).map(([id, name]) => { const rule = rules.find(item => item.id === id); const used = nativeUsageMinutes(id); const remaining = rule && used != null ? Math.max(0, rule.dailyLimitMinutes - used) : null; const usage = rule?.enabled && used != null ? ` · 사용 ${used}분 · ${rule.dailyLimitMinutes === 0 ? '완전 금지' : `남음 ${remaining}분`}` : ''; return `<div><span class="app-icon">${name.slice(0, 1)}</span><button class="limit-main" data-edit-limit="${id}"><strong>${esc(name)}</strong><small>${rule ? `${rule.dailyLimitMinutes === 0 ? '완전 금지' : `하루 ${rule.dailyLimitMinutes}분`} · ${rule.start}–${rule.end}${usage}` : '제한 없음'}</small></button><button class="toggle ${rule?.enabled ? 'on' : ''}" data-block-app="${id}"><i></i></button></div>`; }).join('')}</section><button class="primary floating" data-go="permissions">권한 및 서비스 확인</button>`);
+  shell(`${header('앱 제한', state.limitMode === 'focus' ? '공부하는 동안만 적용해요' : '평소 사용 습관을 관리해요', '<button class="round" data-add-app>＋</button>')}<div class="limit-tabs"><button class="${state.limitMode === 'always' ? 'selected' : ''}" data-limit-mode="always">평소 제한</button><button class="${state.limitMode === 'focus' ? 'selected' : ''}" data-limit-mode="focus">공부 모드 제한</button></div><div class="native-notice"><b>${nativeBridge() ? 'Android 차단 서비스 연결됨' : '웹 미리보기 모드'}</b><p>${state.limitMode === 'focus' ? '공부 타이머가 실행되는 동안에만 이 목록을 차단합니다.' : 'Google Chrome·브롤스타즈 같은 기본 앱 또는 직접 추가한 앱을 제한할 수 있습니다.'}</p></div><section class="settings-list">${availableApps().map(app => { const rule = rules.find(item => item.id === app.id); const used = nativeUsageMinutes(app.id); const remaining = rule && used != null ? Math.max(0, rule.dailyLimitMinutes - used) : null; const usage = rule?.enabled && used != null ? ` · 사용 ${used}분 · ${rule.dailyLimitMinutes === 0 ? '완전 금지' : `남음 ${remaining}분`}` : ''; return `<div><span class="app-icon">${esc(app.name.slice(0, 1))}</span><button class="limit-main" data-edit-limit="${app.id}"><strong>${esc(app.name)}</strong><small>${rule ? `${rule.dailyLimitMinutes === 0 ? '완전 금지' : `하루 ${rule.dailyLimitMinutes}분`} · ${rule.start}–${rule.end}${usage}` : `제한 없음 · ${esc(app.packageName)}`}</small></button><button class="toggle ${rule?.enabled ? 'on' : ''}" data-block-app="${app.id}"><i></i></button></div>`; }).join('')}</section><button class="secondary floating" data-add-app>＋ 다른 앱 추가</button><button class="primary floating" data-go="permissions">권한 및 서비스 확인</button>`);
 }
 function appLimitForm(id) {
-  const rules = state.limitMode === 'focus' ? data.focusBlockedApps : data.blockedApps; const rule = rules.find(item => item.id === id) || { id, enabled: true, dailyLimitMinutes: state.limitMode === 'focus' ? 0 : 30, days: [1, 2, 3, 4, 5], start: '00:00', end: '23:59' };
-  modal(`${appNames[id]} ${state.limitMode === 'focus' ? '공부 모드' : '평소'} 제한`, `<label class="form-field"><span>연결 목표</span><select name="goalId">${goalOptions(rule.goalId)}</select></label>` + field('하루 사용 가능 시간(분) · 0은 완전 금지', 'limit', rule.dailyLimitMinutes, 'number', 'min="0" max="1440" required') + `<div class="form-row">${field('제한 시작', 'start', rule.start, 'time', 'required')}${field('제한 종료', 'end', rule.end, 'time', 'required')}</div><fieldset><legend>적용 요일</legend><div class="day-picker">${['일','월','화','수','목','금','토'].map((day, index) => `<label><input type="checkbox" name="days" value="${index}" ${rule.days.includes(index) ? 'checked' : ''}><span>${day}</span></label>`).join('')}</div></fieldset>`);
-  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const days = form.getAll('days').map(Number); if (!days.length) return toast('적용 요일을 선택하세요.'); const next = { ...rule, goalId: form.get('goalId'), enabled: true, dailyLimitMinutes: Number(form.get('limit')), start: form.get('start'), end: form.get('end'), days }; const index = rules.findIndex(item => item.id === id); index < 0 ? rules.push(next) : rules.splice(index, 1, next); save(); renderBlocker(); };
+  const app = availableApps().find(row => row.id === id); const rules = state.limitMode === 'focus' ? data.focusBlockedApps : data.blockedApps; const rule = rules.find(item => item.id === id) || { id, packageName: app?.packageName, enabled: true, dailyLimitMinutes: state.limitMode === 'focus' ? 0 : 30, days: [1, 2, 3, 4, 5], start: '00:00', end: '23:59' };
+  modal(`${appName(id)} ${state.limitMode === 'focus' ? '공부 모드' : '평소'} 제한`, `<label class="form-field"><span>연결 목표</span><select name="goalId">${goalOptions(rule.goalId)}</select></label>` + field('하루 사용 가능 시간(분) · 0은 완전 금지', 'limit', rule.dailyLimitMinutes, 'number', 'min="0" max="1440" required') + `<div class="form-row">${field('제한 시작', 'start', rule.start, 'time', 'required')}${field('제한 종료', 'end', rule.end, 'time', 'required')}</div><fieldset><legend>적용 요일</legend><div class="day-picker">${['일','월','화','수','목','금','토'].map((day, index) => `<label><input type="checkbox" name="days" value="${index}" ${rule.days.includes(index) ? 'checked' : ''}><span>${day}</span></label>`).join('')}</div></fieldset>`);
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const days = form.getAll('days').map(Number); if (!days.length) return toast('적용 요일을 선택하세요.'); const next = { ...rule, packageName: app?.packageName, goalId: form.get('goalId'), enabled: true, dailyLimitMinutes: Number(form.get('limit')), start: form.get('start'), end: form.get('end'), days }; const index = rules.findIndex(item => item.id === id); index < 0 ? rules.push(next) : rules.splice(index, 1, next); save(); renderBlocker(); };
+}
+function customAppForm() {
+  modal('차단할 앱 추가', field('앱 이름', 'name', '', 'text', 'required maxlength="50"') + field('Android 패키지 이름', 'packageName', '', 'text', 'required pattern="[A-Za-z0-9_.]+" placeholder="com.example.app"') + '<p class="notice">Android 앱 정보 화면 또는 Play 스토어 주소에서 패키지 이름을 확인할 수 있어요.</p>', '앱 추가');
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const packageName = form.get('packageName').trim(); if (availableApps().some(app => app.packageName === packageName)) return toast('이미 추가된 앱이에요.'); data.customApps.push({ id: uid('app'), name: form.get('name').trim(), packageName }); save(); renderBlocker(); };
 }
 
 function nextAlarm() { return data.alarms.filter(item => item.enabled).map(alarm => ({ ...alarm, occurrence: alarmOccurrence(alarm) })).filter(item => item.occurrence).sort((a, b) => a.occurrence - b.occurrence)[0]; }
@@ -231,7 +240,7 @@ function bindGlobal() {
   document.querySelectorAll('[data-add-schedule]').forEach(el => el.onclick = () => scheduleForm());
   document.querySelectorAll('[data-add-today-schedule]').forEach(el => el.onclick = () => { state.selectedDate = today(); scheduleForm(); });
   document.querySelectorAll('[data-edit-schedule]').forEach(el => el.onclick = () => scheduleForm(data.schedules.find(item => item.id === el.dataset.editSchedule)));
-  document.querySelectorAll('[data-toggle-schedule]').forEach(el => el.onclick = () => { const item = data.schedules.find(row => row.id === el.dataset.toggleSchedule); item.done = !item.done; save(); render(); });
+  document.querySelectorAll('[data-toggle-schedule]').forEach(el => el.onclick = () => { const item = data.schedules.find(row => row.id === el.dataset.toggleSchedule); if (item.recurrence === 'daily') { item.completedDates ||= []; const date = el.dataset.occurrenceDate; item.completedDates = item.completedDates.includes(date) ? item.completedDates.filter(value => value !== date) : [...item.completedDates, date]; } else item.done = !item.done; save(); render(); });
   document.querySelector('#selectedDate')?.addEventListener('change', event => { state.selectedDate = event.target.value; renderCalendar(); });
   document.querySelectorAll('[data-date-step]').forEach(el => el.onclick = () => { const date = new Date(`${state.selectedDate}T12:00:00`); date.setDate(date.getDate() + Number(el.dataset.dateStep)); state.selectedDate = date.toISOString().slice(0, 10); renderCalendar(); });
   document.querySelectorAll('[data-add-habit]').forEach(el => el.onclick = () => habitForm());
@@ -244,7 +253,8 @@ function bindGlobal() {
   document.querySelector('#focusReset')?.addEventListener('click', () => setFocus(state.focusDuration));
   document.querySelectorAll('[data-edit-limit]').forEach(el => el.onclick = () => appLimitForm(el.dataset.editLimit));
   document.querySelectorAll('[data-limit-mode]').forEach(el => el.onclick = () => { state.limitMode = el.dataset.limitMode; go('blocker'); });
-  document.querySelectorAll('[data-block-app]').forEach(el => el.onclick = () => { const id = el.dataset.blockApp; const rules = state.limitMode === 'focus' ? data.focusBlockedApps : data.blockedApps; const rule = rules.find(item => item.id === id); if (rule) rule.enabled = !rule.enabled; else rules.push({ id, enabled: true, dailyLimitMinutes: state.limitMode === 'focus' ? 0 : 30, days: [0,1,2,3,4,5,6], start: '00:00', end: '23:59' }); save(); renderBlocker(); });
+  document.querySelectorAll('[data-add-app]').forEach(el => el.onclick = customAppForm);
+  document.querySelectorAll('[data-block-app]').forEach(el => el.onclick = () => { const id = el.dataset.blockApp; const app = availableApps().find(row => row.id === id); const rules = state.limitMode === 'focus' ? data.focusBlockedApps : data.blockedApps; const rule = rules.find(item => item.id === id); if (rule) rule.enabled = !rule.enabled; else rules.push({ id, packageName: app?.packageName, enabled: true, dailyLimitMinutes: state.limitMode === 'focus' ? 0 : 30, days: [0,1,2,3,4,5,6], start: '00:00', end: '23:59' }); save(); renderBlocker(); });
   document.querySelectorAll('[data-add-alarm]').forEach(el => el.onclick = () => alarmForm());
   document.querySelectorAll('[data-edit-alarm]').forEach(el => el.onclick = () => alarmForm(data.alarms.find(item => item.id === el.dataset.editAlarm)));
   document.querySelectorAll('[data-toggle-alarm]').forEach(el => el.onclick = () => { const alarm = data.alarms.find(item => item.id === el.dataset.toggleAlarm); alarm.enabled = !alarm.enabled; save(); renderAlarms(); });

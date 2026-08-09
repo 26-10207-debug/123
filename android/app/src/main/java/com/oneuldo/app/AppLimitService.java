@@ -32,6 +32,9 @@ public final class AppLimitService extends Service {
     static {
         PACKAGES.put("instagram", "com.instagram.android");
         PACKAGES.put("youtube", "com.google.android.youtube");
+        PACKAGES.put("google", "com.google.android.googlequicksearchbox");
+        PACKAGES.put("chrome", "com.android.chrome");
+        PACKAGES.put("brawlstars", "com.supercell.brawlstars");
         PACKAGES.put("messages", "com.google.android.apps.messaging");
     }
 
@@ -54,6 +57,15 @@ public final class AppLimitService extends Service {
 
     static int getUsageMinutes(Context context, String appId) {
         String packageName = PACKAGES.get(appId);
+        if (packageName == null) {
+            try {
+                JSONObject config = new JSONObject(context.getSharedPreferences(NativeBridge.PREFS, MODE_PRIVATE).getString(NativeBridge.LIMITS, "{}"));
+                for (String mode : new String[]{"always", "focus"}) {
+                    JSONArray rules = config.optJSONArray(mode);
+                    for (int i = 0; rules != null && i < rules.length(); i++) if (appId.equals(rules.getJSONObject(i).optString("id"))) packageName = rules.getJSONObject(i).optString("packageName");
+                }
+            } catch (Exception ignored) { }
+        }
         if (packageName == null) return -1;
         UsageStatsManager manager = (UsageStatsManager) context.getSystemService(USAGE_STATS_SERVICE);
         return (int) (usedToday(manager, packageName) / 60000L);
@@ -143,7 +155,7 @@ public final class AppLimitService extends Service {
             for (int i = 0; i < rules.length(); i++) {
                 JSONObject rule = rules.getJSONObject(i);
                 if (rule.optBoolean("enabled") && packageName != null
-                        && packageName.equals(PACKAGES.get(rule.optString("id")))
+                        && packageName.equals(rule.optString("packageName", PACKAGES.get(rule.optString("id"))))
                         && (goalId == null || rule.optString("goalId").isEmpty() || rule.optString("goalId").equals(goalId))) return rule;
             }
         } catch (Exception ignored) { }
