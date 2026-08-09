@@ -1,3 +1,15 @@
 dist/
 node_modules/
 .DS_Store
+
+# Android Studio and Gradle output
+.gradle/
+local.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+android/.idea/
+android/**/build/
+android/captures/
+android/app/src/main/assets/

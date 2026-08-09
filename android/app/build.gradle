@@ -1,0 +1,46 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.oneuldo.app"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.oneuldo.app"
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+    }
+}
+
+def webRoot = rootProject.projectDir.parentFile
+def webDist = new File(webRoot, "dist")
+def generatedWebAssets = layout.buildDirectory.dir("generated/webAssets")
+
+tasks.register("buildWebApp", Exec) {
+    group = "build"
+    description = "Builds the ONEULDO web application with npm."
+    workingDir webRoot
+    commandLine "npm", "run", "build"
+    inputs.files(
+        new File(webRoot, "package.json"),
+        new File(webRoot, "index.html"),
+        fileTree(new File(webRoot, "src"))
+    )
+    outputs.dir webDist
+}
+
+tasks.register("syncWebAssets", Sync) {
+    group = "build"
+    description = "Copies the built ONEULDO files into generated Android assets."
+    dependsOn tasks.named("buildWebApp")
+    from webDist
+    into generatedWebAssets
+}
+
+android.sourceSets.main.assets.srcDir(generatedWebAssets)
+tasks.named("preBuild").configure {
+    dependsOn tasks.named("syncWebAssets")
+}
