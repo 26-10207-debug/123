@@ -123,12 +123,28 @@ public final class AppLimitService extends Service {
 
     private JSONObject ruleFor(String packageName) {
         try {
-            JSONArray rules = new JSONArray(getSharedPreferences(NativeBridge.PREFS, MODE_PRIVATE)
-                    .getString(NativeBridge.LIMITS, "[]"));
+            String stored = getSharedPreferences(NativeBridge.PREFS, MODE_PRIVATE).getString(NativeBridge.LIMITS, "{}");
+            JSONObject config = new JSONObject(stored);
+            JSONArray rules = config.optJSONArray("always");
+            JSONObject match = findRule(rules, packageName, null);
+            boolean focusActive = config.optBoolean("focusActive") && config.optLong("focusEndsAt") > System.currentTimeMillis();
+            if (focusActive) {
+                JSONObject focusMatch = findRule(config.optJSONArray("focus"), packageName, config.optString("focusGoalId"));
+                if (focusMatch != null && (match == null || focusMatch.optInt("dailyLimitMinutes", 30) <= match.optInt("dailyLimitMinutes", 30))) match = focusMatch;
+            }
+            return match;
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private JSONObject findRule(JSONArray rules, String packageName, String goalId) {
+        if (rules == null) return null;
+        try {
             for (int i = 0; i < rules.length(); i++) {
                 JSONObject rule = rules.getJSONObject(i);
                 if (rule.optBoolean("enabled") && packageName != null
-                        && packageName.equals(PACKAGES.get(rule.optString("id")))) return rule;
+                        && packageName.equals(PACKAGES.get(rule.optString("id")))
+                        && (goalId == null || rule.optString("goalId").isEmpty() || rule.optString("goalId").equals(goalId))) return rule;
             }
         } catch (Exception ignored) { }
         return null;

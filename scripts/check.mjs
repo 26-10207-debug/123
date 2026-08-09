@@ -33,4 +33,8 @@ for (const term of removedPrototypeTerms) {
   if (source.includes(term)) throw new Error(`Legacy storefront content remains: ${term}`);
 }
 
+for (const feature of ['focusBlockedApps', 'renderFocusRecords', 'goalOptions', 'soundData', 'data-limit-mode']) {
+  if (!source.includes(feature)) throw new Error(`Missing planned feature ${feature}`);
+}
+
 console.log('ONEULDO-only static app checks passed');

@@ -11,6 +11,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.webkit.JavascriptInterface;
+import android.util.Base64;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.Calendar;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -26,8 +29,28 @@ final class NativeBridge {
     @JavascriptInterface public void syncAlarms(String json) {
         String previous = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(ALARMS, "[]");
         cancelAlarms(activity, previous);
-        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(ALARMS, json).apply();
-        scheduleAlarms(activity, json);
+        String prepared = prepareAlarmSounds(json);
+        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(ALARMS, prepared).apply();
+        scheduleAlarms(activity, prepared);
+    }
+
+    private String prepareAlarmSounds(String json) {
+        try {
+            JSONArray alarms = new JSONArray(json);
+            for (int index = 0; index < alarms.length(); index++) {
+                JSONObject alarm = alarms.getJSONObject(index);
+                String data = alarm.optString("soundData");
+                if ("music".equals(alarm.optString("soundPreset")) && data.startsWith("data:audio") && data.contains(",")) {
+                    File file = new File(activity.getFilesDir(), "alarm-" + alarm.optString("id").replaceAll("[^a-zA-Z0-9_-]", "") + ".audio");
+                    try (FileOutputStream output = new FileOutputStream(file)) {
+                        output.write(Base64.decode(data.substring(data.indexOf(',') + 1), Base64.DEFAULT));
+                    }
+                    alarm.put("soundPath", file.getAbsolutePath());
+                }
+                alarm.remove("soundData");
+            }
+            return alarms.toString();
+        } catch (Exception ignored) { return "[]"; }
     }
 
     @JavascriptInterface public void syncAppLimits(String json) {
@@ -91,7 +114,9 @@ final class NativeBridge {
                 long trigger = nextTrigger(alarm);
                 if (trigger == 0) continue;
                 Intent intent = new Intent(context, AlarmReceiver.class)
-                        .putExtra("label", alarm.optString("label", "ONEULDO 알람"));
+                        .putExtra("label", alarm.optString("label", "ONEULDO 알람"))
+                        .putExtra("soundPreset", alarm.optString("soundPreset", "default"))
+                        .putExtra("soundPath", alarm.optString("soundPath"));
                 PendingIntent pending = PendingIntent.getBroadcast(context,
                         alarm.optString("id").hashCode(), intent,
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
