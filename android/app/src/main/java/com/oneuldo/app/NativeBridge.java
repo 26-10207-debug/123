@@ -72,6 +72,10 @@ final class NativeBridge {
         return false;
     }
 
+    @JavascriptInterface public int getUsageMinutes(String appId) {
+        return AppLimitService.getUsageMinutes(activity, appId);
+    }
+
     static void scheduleStoredAlarms(Context context) {
         String json = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(ALARMS, "[]");
         scheduleAlarms(context, json);

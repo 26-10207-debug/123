@@ -52,6 +52,13 @@ public final class AppLimitService extends Service {
         else context.startService(intent);
     }
 
+    static int getUsageMinutes(Context context, String appId) {
+        String packageName = PACKAGES.get(appId);
+        if (packageName == null) return -1;
+        UsageStatsManager manager = (UsageStatsManager) context.getSystemService(USAGE_STATS_SERVICE);
+        return (int) (usedToday(manager, packageName) / 60000L);
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         NotificationHelper.createChannels(this);
@@ -104,7 +111,7 @@ public final class AppLimitService extends Service {
         return current;
     }
 
-    private long usedToday(UsageStatsManager manager, String packageName) {
+    private static long usedToday(UsageStatsManager manager, String packageName) {
         if (packageName == null) return 0;
         Calendar start = Calendar.getInstance();
         start.set(Calendar.HOUR_OF_DAY, 0); start.set(Calendar.MINUTE, 0); start.set(Calendar.SECOND, 0); start.set(Calendar.MILLISECOND, 0);

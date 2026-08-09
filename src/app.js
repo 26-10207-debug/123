@@ -55,6 +55,9 @@ function nativeBridge() { return window.OneuldoNative || window.AndroidOneuldo |
 function nativePermission(name) {
   try { return Boolean(nativeBridge()?.hasPermission?.(name)); } catch { return false; }
 }
+function nativeUsageMinutes(id) {
+  try { const bridge = nativeBridge(); if (!bridge?.getUsageMinutes) return null; const value = Number(bridge.getUsageMinutes(id)); return value < 0 ? null : value; } catch { return null; }
+}
 function syncNative() {
   const bridge = nativeBridge();
   if (!bridge) return false;
@@ -65,9 +68,10 @@ function go(screen) { state.screen = screen; render(); scrollTo({ top: 0, behavi
 function formatDate(date = new Date()) { return new Intl.DateTimeFormat('ko-KR', { timeZone: data.profile.timeZone, month: 'long', day: 'numeric', weekday: 'long' }).format(date); }
 function showTime(time) {
   if (data.profile.clock === '24') return time;
-  const [hour, minute] = time.split(':').map(Number);
-  return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${String(minute).padStart(2, '0')}`;
+  const [hour, minute, second] = time.split(':').map(Number);
+  return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${String(minute).padStart(2, '0')}${second == null ? '' : `:${String(second).padStart(2, '0')}`}`;
 }
+function timeInSeconds(value) { const [hour = 0, minute = 0, second = 0] = value.split(':').map(Number); return hour * 3600 + minute * 60 + second; }
 function alarmOccurrence(alarm, now = new Date()) {
   const [hour, minute] = alarm.time.split(':').map(Number);
   for (let offset = 0; offset < 8; offset += 1) { const candidate = new Date(now); candidate.setDate(now.getDate() + offset); candidate.setHours(hour, minute, 0, 0); if (alarm.days.includes(candidate.getDay()) && candidate > now) return candidate; }
@@ -104,7 +108,7 @@ function renderHome() {
   const percent = total ? Math.round(complete / total * 100) : 0;
   shell(`${header(`좋은 하루예요, ${data.profile.name}님`, formatDate(), '<button class="avatar" data-go="settings">' + esc(data.profile.name.slice(0, 2)) + '</button>')}
     <section class="summary-card"><div class="progress-ring" style="--value:${percent * 3.6}deg"><div><strong>${percent}%</strong><small>오늘 달성</small></div></div><div><span class="pill light">오늘의 진행 상황</span><h2>${complete ? '차근차근 해내고 있어요!' : '오늘을 시작해 볼까요?'}</h2><p>일정과 습관 ${total}개 중 ${complete}개를 완료했어요.</p></div></section>
-    <section><div class="section-title"><h2>오늘의 일정</h2><button data-go="calendar">전체보기</button></div>${renderTimeline(schedules.slice(0, 3))}</section>
+    <section><div class="section-title"><h2>오늘의 일정</h2><button data-go="calendar">전체보기</button></div>${renderTimeline(schedules.slice(0, 3))}<button class="today-schedule-add" data-add-today-schedule>＋<span>오늘 일정 추가</span></button></section>
     <section><div class="section-title"><h2>모든 기능</h2></div><div class="quick-grid"><button data-go="calendar"><b class="quick-icon purple">▦</b><span>일정</span><small>추가·수정</small></button><button data-go="habits"><b class="quick-icon yellow">↻</b><span>습관</span><small>${habitComplete}/${data.habits.length} 완료</small></button><button data-go="focus"><b class="quick-icon purple">◉</b><span>공부 모드</span><small>자유 타이머</small></button><button data-go="blocker"><b class="quick-icon coral">⊘</b><span>앱 차단</span><small>${data.blockedApps.length}개 선택</small></button><button data-go="memos"><b class="quick-icon mint">▤</b><span>메모</span><small>${data.memos.length}개</small></button><button data-go="goals"><b class="quick-icon yellow">◎</b><span>목표</span><small>${data.goals.length}개 진행</small></button></div></section>`);
 }
 function renderTimeline(items) {
@@ -126,9 +130,10 @@ function renderCalendar() {
   shell(`${header('일정', new Intl.DateTimeFormat('ko-KR', { dateStyle: 'full', timeZone: data.profile.timeZone }).format(new Date(`${state.selectedDate}T12:00:00`)), '<button class="round" data-add-schedule>＋</button>')}<div class="date-control"><button data-date-step="-1">‹</button><input id="selectedDate" type="date" value="${state.selectedDate}"><button data-date-step="1">›</button></div>${renderTimeline(items)}<button class="primary floating" data-add-schedule>＋ 새 일정 추가</button>`);
 }
 function scheduleForm(item = {}) {
-  modal(item.id ? '일정 수정' : '새 일정', field('일정명', 'title', item.title, 'text', 'required maxlength="60"') + field('날짜', 'date', item.date || state.selectedDate, 'date', 'required') + `<div class="form-row">${field('시작', 'start', item.start || '09:00', 'time', 'required')}${field('종료', 'end', item.end || '10:00', 'time', 'required')}</div>` + selectField('카테고리', 'category', ['일정', '공부', '건강', '생활'], item.category || '일정') + field('색상', 'color', item.color || '#4bb7a5', 'color') + (item.id ? '<button type="button" class="danger full" data-delete-schedule>일정 삭제</button>' : ''));
+  const returnToHome = !item.id && state.screen === 'home';
+  modal(item.id ? '일정 수정' : '새 일정', field('일정명', 'title', item.title, 'text', 'required maxlength="60"') + field('날짜', 'date', item.date || state.selectedDate, 'date', 'required') + `<div class="form-row">${field('시작 (초 단위)', 'start', item.start || '09:00:00', 'time', 'required step="1"')}${field('종료 (초 단위)', 'end', item.end || '10:00:00', 'time', 'required step="1"')}</div>` + selectField('카테고리', 'category', ['일정', '공부', '건강', '생활'], item.category || '일정') + field('색상', 'color', item.color || '#4bb7a5', 'color') + (item.id ? '<button type="button" class="danger full" data-delete-schedule>일정 삭제</button>' : ''));
   document.querySelector('[data-delete-schedule]')?.addEventListener('click', () => { data.schedules = data.schedules.filter(row => row.id !== item.id); save(); renderCalendar(); });
-  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); if (form.get('end') <= form.get('start')) return toast('종료 시간은 시작 시간보다 늦어야 해요.'); const next = { id: item.id || uid('schedule'), title: form.get('title').trim(), date: form.get('date'), start: form.get('start'), end: form.get('end'), category: form.get('category'), color: form.get('color'), done: item.done || false }; item.id ? data.schedules.splice(data.schedules.findIndex(row => row.id === item.id), 1, next) : data.schedules.push(next); save(); state.selectedDate = next.date; renderCalendar(); };
+  document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); if (timeInSeconds(form.get('end')) <= timeInSeconds(form.get('start'))) return toast('종료 시간은 시작 시간보다 늦어야 해요.'); const next = { id: item.id || uid('schedule'), title: form.get('title').trim(), date: form.get('date'), start: form.get('start'), end: form.get('end'), category: form.get('category'), color: form.get('color'), done: item.done || false }; item.id ? data.schedules.splice(data.schedules.findIndex(row => row.id === item.id), 1, next) : data.schedules.push(next); save(); state.selectedDate = next.date; returnToHome && next.date === today() ? renderHome() : renderCalendar(); };
 }
 
 function renderHabits() {
@@ -154,11 +159,11 @@ function startFocus() {
 }
 
 function renderBlocker() {
-  shell(`${header('앱 제한', '앱마다 사용 시간과 제한 시간을 정해요')}<div class="native-notice"><b>${nativeBridge() ? 'Android 차단 서비스 연결됨' : '웹 미리보기 모드'}</b><p>${nativeBridge() ? '저장한 제한이 Android 서비스에 즉시 적용됩니다.' : '설정은 저장되지만 다른 앱을 실제 차단하려면 ONEULDO Android 앱과 사용 정보·오버레이 권한이 필요합니다.'}</p></div><section class="settings-list">${Object.entries(appNames).map(([id, name]) => { const rule = data.blockedApps.find(item => item.id === id); return `<div><span class="app-icon">${name.slice(0, 1)}</span><button class="limit-main" data-edit-limit="${id}"><strong>${esc(name)}</strong><small>${rule ? `하루 ${rule.dailyLimitMinutes}분 · ${rule.start}–${rule.end}` : '제한 없음'}</small></button><button class="toggle ${rule?.enabled ? 'on' : ''}" data-block-app="${id}"><i></i></button></div>`; }).join('')}</section><button class="primary floating" data-go="permissions">권한 및 서비스 확인</button>`);
+  shell(`${header('앱 제한', '앱마다 사용 시간과 제한 시간을 정해요')}<div class="native-notice"><b>${nativeBridge() ? 'Android 차단 서비스 연결됨' : '웹 미리보기 모드'}</b><p>${nativeBridge() ? '저장한 제한이 Android 서비스에 즉시 적용됩니다.' : '설정은 저장되지만 다른 앱을 실제 차단하려면 ONEULDO Android 앱과 사용 정보·오버레이 권한이 필요합니다.'}</p></div><section class="settings-list">${Object.entries(appNames).map(([id, name]) => { const rule = data.blockedApps.find(item => item.id === id); const used = nativeUsageMinutes(id); const remaining = rule && used != null ? Math.max(0, rule.dailyLimitMinutes - used) : null; const usage = rule?.enabled && used != null ? ` · 사용 ${used}분 · ${rule.dailyLimitMinutes === 0 ? '완전 금지' : `남음 ${remaining}분`}` : ''; return `<div><span class="app-icon">${name.slice(0, 1)}</span><button class="limit-main" data-edit-limit="${id}"><strong>${esc(name)}</strong><small>${rule ? `${rule.dailyLimitMinutes === 0 ? '완전 금지' : `하루 ${rule.dailyLimitMinutes}분`} · ${rule.start}–${rule.end}${usage}` : '제한 없음'}</small></button><button class="toggle ${rule?.enabled ? 'on' : ''}" data-block-app="${id}"><i></i></button></div>`; }).join('')}</section><button class="primary floating" data-go="permissions">권한 및 서비스 확인</button>`);
 }
 function appLimitForm(id) {
   const rule = data.blockedApps.find(item => item.id === id) || { id, enabled: true, dailyLimitMinutes: 30, days: [1, 2, 3, 4, 5], start: '00:00', end: '23:59' };
-  modal(`${appNames[id]} 사용 제한`, field('하루 사용 가능 시간(분)', 'limit', rule.dailyLimitMinutes, 'number', 'min="1" max="1440" required') + `<div class="form-row">${field('제한 시작', 'start', rule.start, 'time', 'required')}${field('제한 종료', 'end', rule.end, 'time', 'required')}</div><fieldset><legend>적용 요일</legend><div class="day-picker">${['일','월','화','수','목','금','토'].map((day, index) => `<label><input type="checkbox" name="days" value="${index}" ${rule.days.includes(index) ? 'checked' : ''}><span>${day}</span></label>`).join('')}</div></fieldset>`);
+  modal(`${appNames[id]} 사용 제한`, field('하루 사용 가능 시간(분) · 0은 완전 금지', 'limit', rule.dailyLimitMinutes, 'number', 'min="0" max="1440" required') + `<div class="form-row">${field('제한 시작', 'start', rule.start, 'time', 'required')}${field('제한 종료', 'end', rule.end, 'time', 'required')}</div><fieldset><legend>적용 요일</legend><div class="day-picker">${['일','월','화','수','목','금','토'].map((day, index) => `<label><input type="checkbox" name="days" value="${index}" ${rule.days.includes(index) ? 'checked' : ''}><span>${day}</span></label>`).join('')}</div></fieldset>`);
   document.querySelector('#modalForm').onsubmit = event => { event.preventDefault(); const form = new FormData(event.target); const days = form.getAll('days').map(Number); if (!days.length) return toast('적용 요일을 선택하세요.'); const next = { ...rule, enabled: true, dailyLimitMinutes: Number(form.get('limit')), start: form.get('start'), end: form.get('end'), days }; const index = data.blockedApps.findIndex(item => item.id === id); index < 0 ? data.blockedApps.push(next) : data.blockedApps.splice(index, 1, next); save(); renderBlocker(); };
 }
 
@@ -210,6 +215,7 @@ function bindGlobal() {
   document.querySelectorAll('[data-edit-goal]').forEach(el => el.onclick = () => goalForm(data.goals.find(item => item.id === el.dataset.editGoal)));
   document.querySelectorAll('[data-delete-goal]').forEach(el => el.onclick = () => { if (confirm('이 목표를 삭제할까요?')) { data.goals = data.goals.filter(item => item.id !== el.dataset.deleteGoal); save(); renderGoals(); } });
   document.querySelectorAll('[data-add-schedule]').forEach(el => el.onclick = () => scheduleForm());
+  document.querySelectorAll('[data-add-today-schedule]').forEach(el => el.onclick = () => { state.selectedDate = today(); scheduleForm(); });
   document.querySelectorAll('[data-edit-schedule]').forEach(el => el.onclick = () => scheduleForm(data.schedules.find(item => item.id === el.dataset.editSchedule)));
   document.querySelectorAll('[data-toggle-schedule]').forEach(el => el.onclick = () => { const item = data.schedules.find(row => row.id === el.dataset.toggleSchedule); item.done = !item.done; save(); render(); });
   document.querySelector('#selectedDate')?.addEventListener('change', event => { state.selectedDate = event.target.value; renderCalendar(); });
