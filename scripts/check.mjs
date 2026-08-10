@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-const files = ['index.html', 'src/styles.css', 'src/app.js'];
+const files = ['index.html', 'config.js', 'src/styles.css', 'src/app.js'];
 const screens = [
   'renderHome',
   'renderGoals',
@@ -31,6 +31,10 @@ for (const screen of screens) {
 }
 for (const term of removedPrototypeTerms) {
   if (source.includes(term)) throw new Error(`Legacy storefront content remains: ${term}`);
+}
+
+for (const feature of ['focusBlockedApps', 'renderFocusRecords', 'goalOptions', 'soundData', 'data-limit-mode', 'customAppForm', 'schedulesForDate', 'recurrenceEnd', 'handleGoogleCredential', 'requestAppUpdate']) {
+  if (!source.includes(feature)) throw new Error(`Missing planned feature ${feature}`);
 }
 
 console.log('ONEULDO-only static app checks passed');
