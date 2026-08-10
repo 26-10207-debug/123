@@ -1,4 +1,7 @@
-const STORAGE_KEY = 'oneuldo-data-v2';
+const BASE_STORAGE_KEY = 'oneuldo-data-v3';
+const ACCOUNT_KEY = 'oneuldo-google-account';
+let signedAccount = JSON.parse(localStorage.getItem(ACCOUNT_KEY) || 'null');
+let STORAGE_KEY = signedAccount ? `${BASE_STORAGE_KEY}:${signedAccount.sub}` : `${BASE_STORAGE_KEY}:guest`;
 const today = () => new Date().toISOString().slice(0, 10);
 const uid = prefix => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const esc = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
@@ -38,7 +41,7 @@ const defaults = {
 
 function loadData() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || (!signedAccount && localStorage.getItem('oneuldo-data-v2')) || 'null');
     if (!saved || typeof saved !== 'object') return structuredClone(defaults);
     const merged = { ...structuredClone(defaults), ...saved, profile: { ...defaults.profile, ...saved.profile }, preferences: { ...defaults.preferences, ...saved.preferences } };
     if (merged.blockedApps.some(item => typeof item === 'string')) merged.blockedApps = merged.blockedApps.map(item => typeof item === 'string' ? { id: item, enabled: true, dailyLimitMinutes: 30, days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59' } : item);
@@ -57,6 +60,35 @@ const navItems = [['home', '⌂', '홈'], ['goals', '◎', '목표'], ['focus', 
 const builtInApps = { instagram: { name: 'Instagram', packageName: 'com.instagram.android' }, youtube: { name: 'YouTube', packageName: 'com.google.android.youtube' }, google: { name: 'Google', packageName: 'com.google.android.googlequicksearchbox' }, chrome: { name: 'Google Chrome', packageName: 'com.android.chrome' }, brawlstars: { name: '브롤스타즈', packageName: 'com.supercell.brawlstars' }, messages: { name: '메시지', packageName: 'com.google.android.apps.messaging' } };
 function availableApps() { return [...Object.entries(builtInApps).map(([id, app]) => ({ id, ...app })), ...data.customApps]; }
 function appName(id) { return availableApps().find(app => app.id === id)?.name || id; }
+function decodeGoogleCredential(credential) {
+  const payload = credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(payload), char => char.charCodeAt(0))));
+}
+function applyAccount(account) {
+  signedAccount = account; account ? localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account)) : localStorage.removeItem(ACCOUNT_KEY);
+  STORAGE_KEY = account ? `${BASE_STORAGE_KEY}:${account.sub}` : `${BASE_STORAGE_KEY}:guest`;
+  data = loadData();
+  if (account) { data.profile.name = account.name; data.profile.email = account.email; data.profile.picture = account.picture || ''; save(); }
+  state.focusGoalId = ''; state.focusRunning = false; state.screen = 'settings'; renderSettings();
+}
+function handleGoogleCredential(response) {
+  try { const claims = decodeGoogleCredential(response.credential); applyAccount({ sub: claims.sub, name: claims.name, email: claims.email, picture: claims.picture || '' }); toast(`${claims.name} 계정으로 로그인했어요.`); }
+  catch { toast('Google 로그인 정보를 확인하지 못했어요.'); }
+}
+function handleNativeGoogleAccount(account) { applyAccount(account); toast(`${account.name} 계정으로 로그인했어요.`); }
+function renderGoogleButton() {
+  const target = document.querySelector('#googleSignIn'); if (!target || signedAccount) return;
+  if (nativeBridge()?.requestGoogleSignIn) { target.innerHTML = '<button type="button" class="google-native-button" data-native-google>Google 계정으로 계속</button>'; target.querySelector('[data-native-google]').onclick = () => nativeBridge().requestGoogleSignIn(); return; }
+  const clientId = window.ONEULDO_CONFIG?.googleClientId;
+  if (!clientId) { target.innerHTML = '<small>ONEULDO_GOOGLE_CLIENT_ID를 설정하면 Google 로그인을 사용할 수 있어요.</small>'; return; }
+  if (!window.google?.accounts?.id) return;
+  google.accounts.id.initialize({ client_id: clientId, callback: handleGoogleCredential, auto_select: false });
+  google.accounts.id.renderButton(target, { theme: 'outline', size: 'large', width: 330, text: 'signin_with' });
+}
+function loadGoogleIdentity() {
+  if (document.querySelector('#googleIdentityScript')) return;
+  const script = document.createElement('script'); script.id = 'googleIdentityScript'; script.src = 'https://accounts.google.com/gsi/client'; script.async = true; script.onload = renderGoogleButton; document.head.append(script);
+}
 
 function nativeBridge() { return window.OneuldoNative || window.AndroidOneuldo || null; }
 function nativePermission(name) {
@@ -210,7 +242,8 @@ function memoForm(memo = {}) {
 }
 
 function renderSettings() {
-  shell(`${header('설정', '나에게 맞게 앱을 관리해요')}<section class="profile-card"><div class="avatar">${esc(data.profile.name.slice(0, 2))}</div><div><h2>${esc(data.profile.name)}</h2><p>${esc(data.profile.email)}</p></div><button data-edit-profile>›</button></section><h2 class="setting-title">권한과 서비스</h2><section class="plain-list"><button data-go="permissions"><span>권한 설정 센터</span><b>${nativeBridge() ? 'Android 연결됨' : '확인 필요'} ›</b></button></section><h2 class="setting-title">시간과 집중</h2><section class="plain-list"><button data-setting="timezone"><span>시간대</span><b>${esc(data.profile.timeZone)} ›</b></button><button data-setting="clock"><span>시간 표시</span><b>${data.profile.clock}시간제 ›</b></button><button data-setting="focus"><span>기본 집중·휴식</span><b>${data.preferences.defaultFocus}/${data.preferences.breakMinutes}분 ›</b></button></section><h2 class="setting-title">화면과 데이터</h2><section class="plain-list"><button data-setting="theme"><span>테마</span><b>${data.profile.theme === 'dark' ? '어둡게' : '밝게'} ›</b></button><button id="exportData"><span>데이터 백업</span><b>내보내기 ›</b></button><button id="importData"><span>데이터 복원</span><b>가져오기 ›</b></button><button id="resetData"><span>모든 데이터 초기화</span><b>›</b></button></section><input id="importFile" type="file" accept="application/json" hidden><p class="version">ONEULDO · 기기 안에 안전하게 저장됩니다.</p>`);
+  shell(`${header('설정', '나에게 맞게 앱을 관리해요')}<section class="profile-card"><div class="avatar">${esc(data.profile.name.slice(0, 2))}</div><div><h2>${esc(data.profile.name)}</h2><p>${esc(data.profile.email)}</p></div><button data-edit-profile>›</button></section><h2 class="setting-title">Google 계정</h2>${signedAccount ? `<section class="account-card"><img src="${esc(signedAccount.picture)}" alt=""><div><strong>${esc(signedAccount.name)}</strong><small>${esc(signedAccount.email)}</small><small>이 기기에서 계정별 데이터 사용 중</small></div><button data-google-signout>로그아웃</button></section>` : '<section class="account-card google-login"><div><strong>Google로 로그인</strong><small>이메일과 ONEULDO 데이터를 계정별로 분리합니다.</small><div id="googleSignIn"></div></div></section>'}<h2 class="setting-title">권한과 서비스</h2><section class="plain-list"><button data-go="permissions"><span>권한 설정 센터</span><b>${nativeBridge() ? 'Android 연결됨' : '확인 필요'} ›</b></button><button id="appUpdate"><span>앱 업데이트</span><b>${nativeBridge() ? '확인 및 설치 ›' : 'Android 앱 전용'}</b></button></section><h2 class="setting-title">시간과 집중</h2><section class="plain-list"><button data-setting="timezone"><span>시간대</span><b>${esc(data.profile.timeZone)} ›</b></button><button data-setting="clock"><span>시간 표시</span><b>${data.profile.clock}시간제 ›</b></button><button data-setting="focus"><span>기본 집중·휴식</span><b>${data.preferences.defaultFocus}/${data.preferences.breakMinutes}분 ›</b></button></section><h2 class="setting-title">화면과 데이터</h2><section class="plain-list"><button data-setting="theme"><span>테마</span><b>${data.profile.theme === 'dark' ? '어둡게' : '밝게'} ›</b></button><button id="exportData"><span>데이터 백업</span><b>내보내기 ›</b></button><button id="importData"><span>데이터 복원</span><b>가져오기 ›</b></button><button id="resetData"><span>현재 계정 데이터 초기화</span><b>›</b></button></section><input id="importFile" type="file" accept="application/json" hidden><p class="version">ONEULDO · ${signedAccount ? esc(signedAccount.email) : '게스트'} 데이터</p>`);
+  renderGoogleButton();
 }
 function renderPermissions() {
   const native = Boolean(nativeBridge()); const notification = native ? nativePermission('notification') : ('Notification' in window && Notification.permission === 'granted');
@@ -262,6 +295,8 @@ function bindGlobal() {
   document.querySelectorAll('[data-edit-memo]').forEach(el => el.onclick = () => memoForm(data.memos.find(item => item.id === el.dataset.editMemo)));
   document.querySelector('#memoSearch')?.addEventListener('input', event => { state.memoQuery = event.target.value; renderMemos(); document.querySelector('#memoSearch')?.focus(); });
   document.querySelector('[data-edit-profile]')?.addEventListener('click', profileForm);
+  document.querySelector('[data-google-signout]')?.addEventListener('click', () => { window.google?.accounts?.id?.disableAutoSelect(); nativeBridge()?.signOutGoogle?.(); applyAccount(null); toast('게스트 데이터로 전환했어요.'); });
+  document.querySelector('#appUpdate')?.addEventListener('click', () => { const bridge = nativeBridge(); if (!bridge?.requestAppUpdate) return toast('설치형 Android 앱에서 업데이트할 수 있어요.'); bridge.requestAppUpdate(); });
   document.querySelector('[data-request-notification]')?.addEventListener('click', async () => { const bridge = nativeBridge(); if (bridge?.requestPermission) return bridge.requestPermission('notification'); if (!('Notification' in window)) return toast('이 브라우저는 알림을 지원하지 않아요.'); await Notification.requestPermission(); renderPermissions(); });
   document.querySelectorAll('[data-native-permission]').forEach(el => el.onclick = () => { const bridge = nativeBridge(); if (!bridge?.requestPermission) return toast('설치형 Android 앱에서 설정할 수 있어요.'); bridge.requestPermission(el.dataset.nativePermission); });
   document.querySelectorAll('[data-setting]').forEach(el => el.onclick = () => preferenceForm(el.dataset.setting));
@@ -276,3 +311,4 @@ function render() { (views[state.screen] || renderHome)(); }
 render();
 startWebAlarmMonitor();
 syncNative();
+loadGoogleIdentity();

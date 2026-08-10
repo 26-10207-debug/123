@@ -27,6 +27,16 @@ npm test
 
 `android/`는 Android Studio에서 바로 열 수 있는 실제 앱 프로젝트입니다. 앱의 WebView는 웹 서버가 아닌 APK의 `file:///android_asset/index.html`을 엽니다. Android의 `preBuild` 단계는 먼저 저장소 루트에서 `npm run build`를 실행한 뒤 `dist/index.html`, `dist/src/app.js`, `dist/src/styles.css`를 생성된 Android assets 디렉터리에 복사합니다. 따라서 assets나 웹 빌드 결과물을 직접 커밋하지 않습니다.
 
+Google 로그인을 활성화하려면 Google Cloud Console에서 웹 OAuth 클라이언트를 만들고 빌드할 때 client ID를 주입합니다. OAuth client ID 외의 비밀키는 저장소에 넣지 않습니다.
+
+```bash
+ONEULDO_GOOGLE_CLIENT_ID="your-client-id.apps.googleusercontent.com" npm run build
+```
+
+로그인하면 이름과 이메일을 프로필에 연결하고 이 기기의 데이터를 Google 계정 ID별 저장 공간으로 분리합니다. 현재 버전은 서버나 Google Drive에 데이터를 업로드하지 않으므로 여러 기기 간 클라우드 동기화는 제공하지 않습니다.
+
+Android 네이티브 로그인은 Google Cloud Console에 Android OAuth 클라이언트를 만들고 패키지 이름 `com.oneuldo.app`과 실제 서명 인증서의 SHA-1을 등록해야 합니다. 서명 키나 SHA 인증 설정 파일은 커밋하지 않습니다.
+
 ### debug APK 만들기
 
 Node.js 18 이상, JDK 17, Android SDK Platform 35가 필요합니다. 이 저장소는 바이너리 파일을 포함하지 않기 위해 `gradle-wrapper.jar`를 커밋하지 않습니다. Android Studio에서 `android/`를 열고 IDE에 포함된 Gradle을 사용해 **Build > Build APK(s)**를 실행하는 방법을 권장합니다. 명령줄에서는 Gradle 8.9를 설치한 뒤 저장소 루트에서 다음 명령을 실행합니다.
@@ -55,8 +65,10 @@ Android 앱은 `OneuldoNative` JavaScript 브리지를 통해 웹에서 저장�
 
 - 알람은 `AlarmManager`로 예약되며 재부팅 또는 앱 업데이트 뒤 다시 등록됩니다. Android 12 이상에서 정확한 알람 권한을 허용하지 않으면 시스템이 허용하는 비정확 알람으로 예약됩니다.
 - 앱 제한 서비스는 포그라운드 서비스로 실행되며, 사용 정보 접근과 오버레이 권한을 모두 허용해야 제한 시간을 초과한 앱 위에 차단 화면을 표시합니다.
-- 현재 패키지 식별이 고정된 Instagram, YouTube, Google Messages 제한을 지원합니다. 일반적인 “웹 브라우저”와 “게임” 항목은 제조사와 설치 앱마다 패키지가 달라 네이티브 차단 대상에 포함하지 않습니다.
+- Instagram, YouTube, Google, Chrome, 브롤스타즈, Google Messages를 기본 제공하며 Android 패키지 이름을 입력해 다른 앱도 제한할 수 있습니다.
 - Android 13 이상에서는 알람과 포그라운드 서비스 알림을 표시하기 위한 알림 권한도 요청합니다.
+- 알람 음악은 Android의 `USAGE_ALARM` 오디오 속성으로 재생하므로 미디어 음량이 꺼져 있어도 알람 음량 설정을 따릅니다.
+- 설정의 **앱 업데이트** 버튼은 Google Play에서 배포된 설치본에서 Play 인앱 업데이트 화면을 시작합니다. 직접 설치한 debug APK는 Play 업데이트 대상이 아닙니다.
 
 웹 브라우저에서 실행할 때는 Android 브리지가 존재하지 않으므로 위 네이티브 기능이 동작하지 않습니다.
 
