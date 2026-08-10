@@ -9,10 +9,22 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import com.google.android.play.core.appupdate.AppUpdateInfo;
+import com.google.android.play.core.appupdate.AppUpdateManager;
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory;
+import com.google.android.play.core.install.model.AppUpdateType;
+import com.google.android.play.core.install.model.UpdateAvailability;
+import com.google.android.gms.auth.api.signin.GoogleSignIn;
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
+import com.google.android.gms.auth.api.signin.GoogleSignInClient;
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+import com.google.android.gms.common.api.ApiException;
 
 public final class MainActivity extends Activity {
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
+    private AppUpdateManager appUpdateManager;
+    private GoogleSignInClient googleSignInClient;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -40,6 +52,27 @@ public final class MainActivity extends Activity {
         webView.loadUrl("file:///android_asset/index.html");
         NotificationHelper.createChannels(this);
         AppLimitService.start(this);
+        appUpdateManager = AppUpdateManagerFactory.create(this);
+        googleSignInClient = GoogleSignIn.getClient(this, new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                .requestEmail().requestProfile().build());
+    }
+
+    void requestAppUpdate() {
+        appUpdateManager.getAppUpdateInfo().addOnSuccessListener(info -> {
+            if (info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE
+                    && info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)) {
+                try { appUpdateManager.startUpdateFlowForResult(info, AppUpdateType.IMMEDIATE, this, 300); }
+                catch (Exception error) { notifyUpdateResult("업데이트를 시작할 수 없어요."); }
+            } else notifyUpdateResult("현재 최신 버전이에요.");
+        }).addOnFailureListener(error -> notifyUpdateResult("업데이트 확인에 실패했어요."));
+    }
+
+    void requestGoogleSignIn() { startActivityForResult(googleSignInClient.getSignInIntent(), 400); }
+
+    void signOutGoogle() { googleSignInClient.signOut(); }
+
+    private void notifyUpdateResult(String message) {
+        webView.evaluateJavascript("if (typeof toast === 'function') toast(" + org.json.JSONObject.quote(message) + ");", null);
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent result) {
@@ -48,11 +81,24 @@ public final class MainActivity extends Activity {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, result));
             fileCallback = null;
         }
+        if (requestCode == 400) {
+            try {
+                GoogleSignInAccount account = GoogleSignIn.getSignedInAccountFromIntent(result).getResult(ApiException.class);
+                org.json.JSONObject profile = new org.json.JSONObject();
+                profile.put("sub", account.getId()); profile.put("name", account.getDisplayName());
+                profile.put("email", account.getEmail()); profile.put("picture", account.getPhotoUrl() == null ? "" : account.getPhotoUrl().toString());
+                webView.evaluateJavascript("handleNativeGoogleAccount(" + profile.toString() + ");", null);
+            } catch (Exception error) { notifyUpdateResult("Google 로그인에 실패했어요."); }
+        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (appUpdateManager != null) appUpdateManager.getAppUpdateInfo().addOnSuccessListener(info -> {
+            if (info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS)
+                try { appUpdateManager.startUpdateFlowForResult(info, AppUpdateType.IMMEDIATE, this, 300); } catch (Exception ignored) { }
+        });
         if (webView != null) {
             webView.evaluateJavascript("if (typeof renderPermissions === 'function' && state.screen === 'permissions') renderPermissions();", null);
         }

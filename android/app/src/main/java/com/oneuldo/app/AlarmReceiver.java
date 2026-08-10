@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.media.MediaPlayer;
+import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 
 public final class AlarmReceiver extends BroadcastReceiver {
@@ -26,6 +27,10 @@ public final class AlarmReceiver extends BroadcastReceiver {
             final PendingResult pendingResult = goAsync();
             try {
                 MediaPlayer player = new MediaPlayer();
+                player.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build());
                 String path = intent.getStringExtra("soundPath");
                 if (path != null && !path.isEmpty()) player.setDataSource(path);
                 else player.setDataSource(context, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));

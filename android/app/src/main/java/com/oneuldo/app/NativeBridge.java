@@ -99,6 +99,14 @@ final class NativeBridge {
         return AppLimitService.getUsageMinutes(activity, appId);
     }
 
+    @JavascriptInterface public void requestAppUpdate() {
+        activity.runOnUiThread(activity::requestAppUpdate);
+    }
+
+    @JavascriptInterface public void requestGoogleSignIn() { activity.runOnUiThread(activity::requestGoogleSignIn); }
+
+    @JavascriptInterface public void signOutGoogle() { activity.runOnUiThread(activity::signOutGoogle); }
+
     static void scheduleStoredAlarms(Context context) {
         String json = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(ALARMS, "[]");
         scheduleAlarms(context, json);
